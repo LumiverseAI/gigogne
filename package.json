@@ -1,0 +1,78 @@
+{
+  "name": "gigogne",
+  "version": "0.1.0",
+  "description": "Documentation you zoom into: every page, ticket and test is a card inside a card.",
+  "keywords": [
+    "documentation",
+    "docs",
+    "zoom",
+    "map",
+    "markdown",
+    "static-site",
+    "mcp"
+  ],
+  "license": "Apache-2.0",
+  "author": "Lumiverse",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LumiverseAI/gigogne.git"
+  },
+  "bugs": "https://github.com/LumiverseAI/gigogne/issues",
+  "homepage": "https://github.com/LumiverseAI/gigogne#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "gigogne": "dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "gigogne:source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./basics": {
+      "gigogne:source": "./src/basics/index.ts",
+      "types": "./dist/basics/index.d.ts",
+      "default": "./dist/basics/index.js"
+    },
+    "./release": {
+      "gigogne:source": "./src/release.ts",
+      "types": "./dist/release.d.ts",
+      "default": "./dist/release.js"
+    }
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "types": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "node --conditions=gigogne:source --test \"tests/*.test.ts\"",
+    "test:browser": "node --conditions=gigogne:source --test \"tests/browser/*.test.ts\"",
+    "test:package": "node scripts/try-package.ts",
+    "gigogne": "node --conditions=gigogne:source src/cli/main.ts",
+    "prepare": "npm run build"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm-table": "^2.0.1",
+    "mdast-util-to-string": "^4.0.0",
+    "micromark-extension-gfm-table": "^2.1.2",
+    "micromark-util-decode-string": "^2.0.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@types/mdast": "^4.0.4",
+    "@types/node": "^26.6.12",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}
