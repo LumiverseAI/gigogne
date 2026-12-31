@@ -12,6 +12,8 @@ export class View {
   title: HTMLElement | null = null;
   lead: HTMLElement | null = null;
   tag: HTMLElement | null = null;
+  /** The sign of its state, alone and big, while its tag is too small to be read. */
+  sign: HTMLElement | null = null;
 
   /** Its words are there, for the place it now has. */
   isFilled = false;

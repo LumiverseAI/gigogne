@@ -154,7 +154,7 @@ export class Camera {
     this.#flight = null;
     const world = this.toWorld(x, y);
     const card = this.cardAt(world, false);
-    const nearest = this.scaleOf(card) * (card.kids.length ? 2.4 : 1.7);
+    const nearest = this.#nearest(card);
     const from = this.#wheel?.scale ?? this.scale;
     // One who is already nearer than that is not pushed back.
     const most = Math.max(nearest, Math.min(from, this.scale * factor));
@@ -165,7 +165,7 @@ export class Camera {
   pinch(from: [number, number], to: [number, number], factor: number) {
     this.stop();
     const world = this.toWorld(...from);
-    const nearest = this.scaleOf(this.cardAt(world, false)) * 2.4;
+    const nearest = this.#nearest(this.cardAt(world, false));
     this.scale = clamp(this.#farthest, this.scale * factor, nearest);
     this.#hold(world, to);
   }
@@ -221,6 +221,10 @@ export class Camera {
     this.y = world[1] - (y - region.y - region.height / 2) / scale;
   }
 
+  /** With cards inside, one goes to them. Without, one comes near to its words. */
+  #nearest(card: Node): number {
+    return this.scaleOf(card) * (card.kids.length ? 2.4 : 3);
+  }
   get #farthest(): number {
     return this.scaleOf(this.#tree.root) * 0.9;
   }

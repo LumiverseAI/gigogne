@@ -186,6 +186,11 @@ const broken: [name: string, files: Record<string, string>, message: RegExp][] =
     /"https:\/\/acme.example" is no host/,
   ],
   [
+    'a language that is none',
+    { 'gigogne.config.ts': config("language: 'fr_FR'") },
+    /"fr_FR" is no language: write it as a browser does/,
+  ],
+  [
     'an extension that is not there',
     { 'gigogne.config.ts': config().replace('{ tracker }', '{ tracker: undefined as never }') },
     /tracker: it is no extension/,

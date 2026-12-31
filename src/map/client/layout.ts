@@ -78,6 +78,7 @@ export class Layout {
     else if (kids.length) {
       const isWide = /<(pre|table)/.test(node.card.body.html);
       const left = isWide ? 800 : kids.length > 9 ? 560 : 660;
+      node.headWidth = Math.min(node.headWidth, left - 100);
       if (hasBody) node.bodyArea = [60, 0, left - 100, 0];
       this.#grid(kids, [left, 50, 1550 - left, 900]);
     } else if (hasBody) node.bodyArea = [650, 66, 890, 880];

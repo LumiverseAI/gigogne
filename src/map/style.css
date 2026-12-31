@@ -225,6 +225,19 @@ noscript {
   border-radius: 0.13em;
   box-shadow: inset 0 0 0 0.08em currentColor;
 }
+.sign.from-far {
+  position: absolute;
+  left: 0;
+  top: -6px;
+  width: 38px;
+  height: 38px;
+  margin: 0;
+  color: var(--soft);
+  box-shadow: inset 0 0 0 5px currentColor;
+}
+.sign.from-far.faint {
+  color: color-mix(in oklab, var(--soft) 40%, transparent);
+}
 .sign.full {
   background: currentColor;
 }

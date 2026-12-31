@@ -13,7 +13,11 @@ import type { MapWords } from './words.ts';
 /** Under this width, in pixels, a card is not drawn. */
 const SMALLEST = 12;
 /** Under this one it is only paper: nobody would read its words. */
-const SMALLEST_READ = 48;
+const SMALLEST_READ = 40;
+/** The letters of a long text, in the units of a card: one zooms to read them, and nothing leaves the paper. */
+const SMALLEST_LETTERS = 6;
+/** Under this size the title gives some of its room to the words below it. */
+const EASY_LETTERS = 15;
 /** So many cards are made before anybody sees them, and no more: the others are made when one comes to them. */
 const MADE_AHEAD = 900;
 
@@ -106,7 +110,11 @@ export class Cards {
 
     const height = view.head.offsetHeight;
     this.#sizeFromNear(node, view, height);
-    this.#sizeBody(node, view, height);
+    const { headScale } = node;
+    for (const share of [1, 0.8, 0.62]) {
+      node.headScale = headScale * share;
+      if (this.#sizeBody(node, view, height) >= EASY_LETTERS) break;
+    }
     this.#sizeFromFar(node, view);
     view.picture.style.display = node.drawingArea ? '' : 'none';
     if (node.drawingArea) this.#drawings.picture(node, view);
@@ -122,11 +130,13 @@ export class Cards {
       `<span class="unseen">${countDone(node)}</span>`,
     ];
     const hasTag = !!(card.label || state);
+    const farSign = state ? `<i class="sign from-far ${escapeHtml(state.sign)}"></i>` : '';
     // A name of code may be cut at its joints.
     const title = escapeHtml(card.title).replace(/([:_.])(?=\w)|([a-z])(?=[A-Z])/g, '$&<wbr>');
     const isCode = !/\s/.test(card.title) && /[_:(]/.test(card.title);
     view.head.style.width = `${node.headWidth}px`;
     view.head.innerHTML = [
+      farSign,
       hasTag ? `<p class="tag">${tag.filter(Boolean).join('')}</p>` : '',
       `<h2${isCode ? ' class="code"' : ''}>${title}</h2>`,
       card.summary.html ? `<p class="lead">${card.summary.html}</p>` : '',
@@ -134,6 +144,7 @@ export class Cards {
     view.title = view.head.querySelector('h2');
     view.lead = view.head.querySelector('.lead');
     view.tag = view.head.querySelector('.tag');
+    view.sign = view.head.querySelector('.from-far');
   }
 
   #writeBody(node: Node, view: View) {
@@ -156,11 +167,13 @@ export class Cards {
     // On a phone its words begin just under its title seen from near.
     const height = node.isText && this.#layout.isTall ? view.body.offsetTop - top - 6 : room;
     title!.style.width = 'min-content';
-    const longestWord = title!.offsetWidth;
+    // A browser says 80 for 80.4, and would cut the word.
+    const longestWord = title!.offsetWidth + 1;
     title!.style.width = '';
 
     view.farTag = node.isTiny ? 0 : 1;
-    view.lift = node.isTiny && tag ? title!.offsetTop : 0;
+    // Its state is seen from anywhere: the sign takes the place of the line above the title.
+    view.lift = node.isTiny && tag && !view.sign ? title!.offsetTop : 0;
     const most = this.#layout.isTall ? 2.9 : node.isPicture ? 2 : 2.85;
     const biggest = width / Math.max(longestWord, width / most);
     /** How big the letters are when all this has room. Its lines depend on it, so it is looked for. */
@@ -184,11 +197,11 @@ export class Cards {
     view.headY = 50;
   }
 
-  /** The words are as big as their room allows. */
-  #sizeBody(node: Node, view: View, headHeight: number) {
+  /** The words are as big as their room allows. Returns the size of their letters: any, when the title takes no room. */
+  #sizeBody(node: Node, view: View, headHeight: number): number {
     const { style } = view.body;
     style.display = node.bodyArea ? '' : 'none';
-    if (!node.bodyArea) return;
+    if (!node.bodyArea) return Infinity;
     const { height: H, isTall } = this.#layout;
     const [left, wantedTop, width, height] = node.bodyArea;
     const belowHead = view.headY + headHeight * node.headScale + 26;
@@ -198,12 +211,14 @@ export class Cards {
     const isShared = !view.more.hidden || !!node.card.drawing || !!this.#tree.wantedKids(node).length;
     Object.assign(style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
     const code = [...view.body.querySelectorAll('pre')];
-    for (let size = isTall || !isShared ? 36 : 27; size > 11; --size) {
+    let size = isTall || !isShared ? 36 : 27;
+    for (; size >= SMALLEST_LETTERS; --size) {
       style.fontSize = `${size}px`;
       const fits =
         view.body.offsetHeight <= bottom - top && code.every(c => c.scrollWidth <= c.clientWidth + 1);
       if (fits) break;
     }
+    return wantedTop && !isTall ? Infinity : size;
   }
 
   // ------------------------------------------------------------------------------------------ one image
@@ -322,9 +337,13 @@ export class Cards {
   #paintWords(node: Node, view: View, size: number, unit: number) {
     const pixel = view.scale * unit;
     const isComing = smooth(0.4, 1, view.nearness);
-    const around = node.up ? 1 - smooth(1.6, 2.8, size) : 1 - smooth(1.25, 2.2, size);
+    // With nothing inside, there is nowhere further to go: one zooms to read its words.
+    const isLast = !node.kids.length && !node.drawingArea;
+    const around = isLast ? 1 : node.up ? 1 - smooth(1.6, 2.8, size) : 1 - smooth(1.25, 2.2, size);
     view.setOpacity(view.lead, mix(view.farLead, 1, isComing) * smooth(7, 9.5, 30 * pixel));
-    view.setOpacity(view.tag, mix(view.farTag, 1, isComing) * smooth(6, 8, 25 * pixel));
+    const tag = mix(view.farTag, 1, isComing) * smooth(6, 8, 25 * pixel);
+    view.setOpacity(view.tag, tag);
+    view.setOpacity(view.sign, 1 - smooth(0, 0.4, tag));
     // Its lines are cut elsewhere from far and from near: the change is made while nobody sees it.
     const turning = node.up ? smooth(0, 0.1, Math.abs(view.nearness - TURN)) : 1;
     view.setOpacity(view.head, around * turning * smooth(4, 7, 62 * pixel));

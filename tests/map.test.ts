@@ -78,3 +78,22 @@ export default defineExtension({ drawings: { takeover: { file: new URL('./takeov
   assert.ok(!(await htmlFor(files)).includes('takeover'));
   assert.ok((await htmlFor(files, 'internal')).includes('the plan of the takeover'));
 });
+
+test('a date is in the words of the reader, and a link to elsewhere opens', async () => {
+  const files = (language: string): Files => ({
+    'gigogne.config.ts': `import { defineSite } from 'gigogne';
+export default defineSite({ title: 'Rotor works', language: '${language}' });`,
+    'docs/index.md': `# Rotor works
+
+<!-- @result #balance state=passed on=2026-12-30 -->
+## Balanced
+
+<!-- @issue #hum since=2026-12-30 ticket=https://t.example/F-11 -->
+## It hums`,
+  });
+  const english = await htmlFor(files('en'), 'internal');
+  assert.ok(english.includes('December 30, 2026'));
+  assert.ok(english.includes('2026-12-30'), 'what is written as a text stays as it is');
+  assert.ok((await htmlFor(files('fr'), 'internal')).includes('30 décembre 2026'));
+  assert.ok(english.includes(String.raw`\u003ca href=\"https://t.example/F-11\" target`));
+});

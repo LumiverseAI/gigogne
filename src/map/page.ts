@@ -103,11 +103,11 @@ function pageData(release: Release): PageData {
       options: options.map(option => ({ name: option, label: capital(option) })),
     })),
     colors: release.colors ?? {},
-    card: pageCard(release.card, false),
+    card: pageCard(release.card, false, release.language),
   };
 }
 
-function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
+function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCard {
   const { address, label, title, state, look, names, same, drawing } = card;
   const drawn = isDrawn || !!drawing;
   return {
@@ -116,7 +116,7 @@ function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
     label,
     title,
     summary: { html: lineHtml(card.summary), text: textOf(card.summary) },
-    body: { html: bodyHtml(card), text: textOf(card.body) },
+    body: { html: bodyHtml(card, language), text: textOf(card.body) },
     ...(drawn && { markdown: { summary: card.summary, body: card.body } }),
     fields: fieldValues(card),
     state,
@@ -125,17 +125,23 @@ function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
     names,
     same,
     drawing,
-    ...(card.brought && { brought: { day: card.brought.at.slice(0, 10), isOld: !!card.brought.old } }),
-    cards: card.cards.map(inside => pageCard(inside, drawn)),
+    ...(card.brought && { brought: { day: dayIn(language, card.brought.at), isOld: !!card.brought.old } }),
+    cards: card.cards.map(inside => pageCard(inside, drawn, language)),
   };
 }
 
+/** "2026-12-31T16:39:18Z" is "December 31, 2026", in the words of the reader. */
+const dayIn = (language: string, date: string): string =>
+  new Date(date).toLocaleDateString(language, { dateStyle: 'long', timeZone: 'UTC' });
+
 /** Its words, then its fields, then the button to where it lives. */
-function bodyHtml({ body, fields, url }: ReleaseCard): string {
+function bodyHtml({ body, fields, url }: ReleaseCard, language: string): string {
   const rows = [...Map.groupBy(fields, field => field.label)].map(([label, values]) => {
-    const shown = values.map(({ value, to }) =>
-      to === undefined ? escapeHtml(value) : `<a ${linkAttributes(`#${to}`)}>${escapeHtml(value)}</a>`,
-    );
+    const shown = values.map(({ type, value, to }) => {
+      const words = escapeHtml(type === 'date' ? dayIn(language, value) : value);
+      const address = to === undefined ? (/^https?:/.test(value) && type === 'link' ? value : '') : `#${to}`;
+      return address ? `<a ${linkAttributes(address)}>${words}</a>` : words;
+    });
     return `<tr><th>${escapeHtml(label)}</th><td>${shown.join(', ')}</td></tr>`;
   });
   const table = rows.length ? `<table class="fields">${rows.join('')}</table>` : '';

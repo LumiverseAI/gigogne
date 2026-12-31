@@ -27,6 +27,21 @@ const ODD = `# Odd drawings
 <!-- @cards #signs file=signs.json access=public draw=arrow/arrow -->
 [Signs](https://signs.example)
 `;
+const TWENTY = Array.from(
+  { length: 20 },
+  (_, i) => `<!-- @result #r${i} state=${i ? 'passed' : 'failed'} access=public -->
+## Recommenced after a long night on the bench, with the rotor of last year (${i})`,
+).join('\n\n');
+const MANY = `# Twenty results
+
+One sentence that is long enough to go to the end of its line, and to begin another one.
+
+${TWENTY}`;
+/** More words than a card has room for. */
+const LONG = `# A page that says a lot
+
+${'- The rotor turns, the pump follows, and somebody writes it down again.\n'.repeat(60)}
+${TWENTY}`;
 const ARROW = `export const render = (host, card) => {
   const link = host.appendChild(document.createElement('a'));
   link.href = '#' + card.cards[0].address;
@@ -40,6 +55,8 @@ before(async () => {
   for (const part of ['gigogne.config.ts', 'docs', 'extensions', 'exports'])
     cpSync(`${EXAMPLE}/${part}`, `${folder}/${part}`, { recursive: true });
   writeFileSync(`${folder}/docs/odd.md`, page(ODD));
+  writeFileSync(`${folder}/docs/long.md`, page(LONG));
+  writeFileSync(`${folder}/docs/many.md`, page(MANY));
   writeFileSync(`${folder}/arrow.browser.js`, ARROW);
   writeFileSync(
     `${folder}/signs.json`,
@@ -281,5 +298,73 @@ describe('a reader', { concurrency: 3 }, () => {
       assert.ok(x > link.x && x < link.x + link.width && y > link.y && y < link.y + link.height);
     },
     { at: '#/odd#signs' },
+  );
+
+  read(
+    'a long text stays on its paper',
+    async page => {
+      const [card, body] = await page
+        .locator('.card.here')
+        .evaluate(here =>
+          [here, here.querySelector('.body')!].map(part => part.getBoundingClientRect().bottom),
+        );
+      assert.ok(body! <= card!, `the words end at ${body}, and the card at ${card}`);
+    },
+    { at: '#/long' },
+  );
+
+  read(
+    'a sentence stays beside the cards, and does not go under them',
+    async page => {
+      const right = await page
+        .locator('.card.here .lead')
+        .evaluate(lead => lead.getBoundingClientRect().right);
+      const lefts = await page
+        .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
+        .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().left));
+      assert.equal(lefts.length, 20);
+      assert.ok(right <= Math.min(...lefts), `the sentence ends at ${right}`);
+    },
+    { at: '#/many' },
+  );
+
+  read(
+    'the state of a card is seen from far, and no word of its title is cut',
+    async page => {
+      const seen = await page
+        .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
+        .evaluateAll(cards =>
+          cards.map(card => {
+            const sign = card.querySelector('.from-far')!;
+            const word = document.createRange();
+            const title = card.querySelector('h2')!.firstChild!;
+            word.setStart(title, 0);
+            word.setEnd(title, 'Recommenced'.length);
+            return {
+              isAlert: sign.matches('.alert'),
+              isSeen: getComputedStyle(sign).opacity === '1' && sign.getBoundingClientRect().width > 3,
+              lines: word.getClientRects().length,
+            };
+          }),
+        );
+      assert.equal(seen.length, 20);
+      assert.deepEqual(
+        seen.map(({ isAlert }) => isAlert),
+        Array.from({ length: 20 }, (_, i) => !i),
+      );
+      for (const { isSeen, lines } of seen) assert.deepEqual([isSeen, lines], [true, 1]);
+      await page.goto(`${site}#/long#r0`);
+      await calm(page);
+      const [sign, tag] = await page
+        .locator('.card.here')
+        .evaluate(near =>
+          ['.from-far', '.tag'].map(q => Number(getComputedStyle(near.querySelector(q)!).opacity)),
+        );
+      assert.ok(
+        sign! < 0.05 && tag! > 0.95,
+        `seen from near, the sign is at ${sign} and its words at ${tag}`,
+      );
+    },
+    { at: '#/long', viewport: { width: 1000, height: 640 } },
   );
 });
