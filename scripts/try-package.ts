@@ -28,7 +28,7 @@ try {
 
   const page = readFileSync(join(folder, 'out/public/index.html'), 'utf8');
   assert.ok(page.includes('The coffee machine') && !page.includes('{{'));
-  const shipped = run(`tar -tf ${archive}`).split('\n').filter(Boolean);
+  const shipped = run(`tar -tf ${archive}`).split(/\r?\n/).filter(Boolean);
   for (const file of ['LICENSE', 'NOTICE', 'README.md']) assert.ok(shipped.includes(`package/${file}`), file);
   assert.ok(!shipped.some(name => /package\/(src|tests|examples)\//.test(name)));
   assert.ok(!existsSync(join(folder, 'node_modules/gigogne/src')));
