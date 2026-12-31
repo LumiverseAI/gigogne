@@ -1,0 +1,23 @@
+[
+  {
+    "key": "CAFE-1",
+    "title": "The grinder jams with oily beans",
+    "state": "doing",
+    "owner": "Ada",
+    "open": true
+  },
+  {
+    "key": "CAFE-2",
+    "title": "Leave the pump supplier before March",
+    "state": "to do",
+    "owner": "Bo",
+    "open": false
+  },
+  {
+    "key": "CAFE-3",
+    "title": "The tank leaks when it is too full",
+    "state": "done",
+    "owner": "Ada",
+    "open": true
+  }
+]

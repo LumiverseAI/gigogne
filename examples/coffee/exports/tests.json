@@ -1,0 +1,18 @@
+[
+  {
+    "id": "heat",
+    "kind": "result",
+    "title": "The water is at 93 degrees after 40 seconds",
+    "state": "passed",
+    "access": "public",
+    "fields": { "proves": "promises.md#hot", "took": "41 s", "on": "2026-12-30" }
+  },
+  {
+    "id": "noise",
+    "kind": "result",
+    "title": "It stays under 60 decibels",
+    "state": "failed",
+    "access": "public",
+    "fields": { "proves": "promises.md#quiet", "took": "12 s", "on": "2026-12-30" }
+  }
+]
