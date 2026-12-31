@@ -127,6 +127,7 @@ class App {
       isNew = true;
     }
     if (isNew || !node.goal) this.#arrange();
+    for (const around of this.#tree.pathTo(node)) this.#cards.prepare(around);
     if (isWritten && location.hash !== hashOf(node)) this.#writeAddress(node, 'pushState');
 
     if (this.#step) this.#cards.viewOf(this.#step).element.classList.remove('at');
@@ -237,7 +238,7 @@ class App {
     if (this.#drawings.hasMoved && !this.#camera.isFlying) this.#arrange();
     this.#camera.step(now, seconds);
     this.#settle(seconds);
-    this.#cards.paint(this.#here, now / 1000);
+    this.#cards.paint(this.#here, now / 1000, seconds, this.#camera.isMoving || this.#settling > 0);
     this.#wakeDrawing();
 
     const here = this.#camera.cardAt([this.#camera.x, this.#camera.y], true);
@@ -246,9 +247,12 @@ class App {
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
     const isMoving = this.#camera.isMoving || this.#settling > 0;
-    if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead();
+    if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);
     // For who watches the page from outside: a test, or a program that takes pictures.
-    Object.assign(byId('map').dataset, { here: this.#here.card.address, moving: String(isMoving) });
+    Object.assign(byId('map').dataset, {
+      here: this.#here.card.address,
+      moving: String(isMoving || this.#cards.isWriting),
+    });
   }
 
   /** The cards go to their new places. */

@@ -68,7 +68,8 @@ export class Hands {
       this.#grip = null;
     });
     addEventListener('pointermove', event => {
-      this.#wishes.mouse(event.clientX / innerWidth, event.clientY / innerHeight);
+      if (event.pointerType === 'mouse')
+        this.#wishes.mouse(event.clientX / innerWidth, event.clientY / innerHeight);
       this.#move(event.pointerId, [event.clientX, event.clientY]);
     });
     const lift = (event: PointerEvent) => {

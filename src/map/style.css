@@ -78,6 +78,8 @@ noscript {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  /* A phone would paint the card that one touches in blue. */
+  -webkit-tap-highlight-color: transparent;
 }
 #map.held {
   cursor: grabbing;
@@ -106,10 +108,16 @@ noscript {
   contain: layout style;
   cursor: pointer;
 }
-.card:not(.here):hover {
-  box-shadow:
-    0 10px 24px #0003,
-    0 60px 140px #00000059;
+#map.still .card {
+  will-change: transform;
+}
+/* On a phone, the card one touched last would stay so. */
+@media (hover: hover) {
+  .card:not(.here):hover {
+    box-shadow:
+      0 10px 24px #0003,
+      0 60px 140px #00000059;
+  }
 }
 .card.here {
   cursor: default;

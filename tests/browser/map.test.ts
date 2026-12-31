@@ -244,13 +244,104 @@ describe('a reader', { concurrency: 3 }, () => {
     { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
   );
 
+  read('the cards that one may enter are written before one enters', async page => {
+    const words = () =>
+      page.evaluate(() =>
+        ['How it works', 'What we promise'].map(title => {
+          const cards = [...document.querySelectorAll('.card')];
+          const card = cards.find(c => c.querySelector('.cover h2')?.textContent === title);
+          return card?.querySelector('.head:not(.cover) h2')?.textContent;
+        }),
+      );
+    await page.waitForTimeout(600);
+    assert.deepEqual(await words(), ['How it works', 'What we promise']);
+  });
+
+  read('on the way into a card, its title stays there and becomes no smaller', async page => {
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.card')];
+      const card = cards.find(c => c.querySelector('.cover h2')?.textContent === 'How it works')!;
+      const seen: { ink: number; size: number }[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        // One lies over the other: what is seen of the first is what the second lets through.
+        const [cover, head] = ['.cover', '.head:not(.cover)'].map(part => card.querySelector(part)!);
+        const [a, b] = [cover!, head!].map(part => Number(getComputedStyle(part).opacity));
+        const top = b! > 0.5 ? head! : cover!;
+        const size =
+          new DOMMatrix(getComputedStyle(card).transform).a *
+          new DOMMatrix(getComputedStyle(top).transform).a;
+        seen.push({ ink: 1 - (1 - a!) * (1 - b!), size });
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.mouse.click(...(await middleOf(page, 'How it works')));
+    await page.waitForTimeout(150);
+    await calm(page);
+    assert.equal(await here(page), 'machine');
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { ink: number; size: number }[] }).seen,
+    );
+    assert.ok(seen.length > 10, `${seen.length} images`);
+    assert.ok(Math.min(...seen.map(({ ink }) => ink)) > 0.7, 'the title goes away');
+    let biggest = 0;
+    for (const { size } of seen) {
+      assert.ok(size > biggest * 0.93, `the title goes from ${biggest} to ${size}`);
+      biggest = Math.max(biggest, size);
+    }
+  });
+
+  read(
+    'a finger leaves no colour on a card, and pushes none',
+    async page => {
+      const cards = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('.card.top')]
+            .filter(card => getComputedStyle(card).display !== 'none')
+            .map(card => ({
+              colour: getComputedStyle(card).getPropertyValue('-webkit-tap-highlight-color'),
+              x: card.getBoundingClientRect().x,
+            })),
+        );
+      const pushed = async (pointerType: string) => {
+        const before = await cards();
+        await page.evaluate(type => {
+          dispatchEvent(new PointerEvent('pointermove', { pointerType: type, clientX: 0, clientY: 0 }));
+        }, pointerType);
+        await page.waitForTimeout(700);
+        const after = await cards();
+        return Math.max(...after.map(({ x }, i) => Math.abs(x - before[i]!.x)));
+      };
+      for (const { colour } of await cards()) assert.equal(colour, 'rgba(0, 0, 0, 0)');
+      // The cards float by a pixel or two, and the mouse pushes them further.
+      const [finger, mouse] = [await pushed('touch'), await pushed('mouse')];
+      assert.ok(finger < 2.5 && mouse > 3.5, `a finger: ${finger} pixels, the mouse: ${mouse}`);
+    },
+    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+  );
+
   read(
     'who wants no movement gets none',
     async page => {
+      await page.evaluate(() => {
+        const places = new Set<string>();
+        Object.assign(window, { places });
+        const look = () => {
+          const kids = [...document.querySelectorAll('.card')].filter(card =>
+            ['How it works', 'What we promise'].includes(card.querySelector('h2')?.textContent ?? ''),
+          );
+          places.add(kids.map(card => (card as HTMLElement).style.transform).join(' '));
+          requestAnimationFrame(look);
+        };
+        look();
+      });
       await page.keyboard.press('Home');
-      await page.waitForTimeout(80);
+      await calm(page);
       assert.equal(await here(page), '');
-      assert.equal(await page.evaluate(() => document.getElementById('map')!.dataset.moving), 'false');
+      const places = await page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+      assert.equal(places.length, 2, 'there, then here, and nowhere between them');
     },
     { at: '#/machine/grinder', reducedMotion: 'reduce' },
   );
@@ -317,7 +408,7 @@ describe('a reader', { concurrency: 3 }, () => {
     'a sentence stays beside the cards, and does not go under them',
     async page => {
       const right = await page
-        .locator('.card.here .lead')
+        .locator('.card.here .head:not(.cover) .lead')
         .evaluate(lead => lead.getBoundingClientRect().right);
       const lefts = await page
         .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })

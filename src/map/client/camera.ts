@@ -29,6 +29,8 @@ interface Wheel {
 
 /** How much a flight rises: more, and it goes higher and faster. */
 const RISE = 1.3;
+/** How strong the spring of a flight is: more, and it leaves faster and lands more slowly. */
+const SPRING = 6.5;
 
 export class Camera {
   x = 0;
@@ -144,7 +146,7 @@ export class Camera {
     }
     if (this.#isStill || !(length > 1e-4)) Object.assign(this, end);
     else {
-      const duration = clamp(420, length * 620, 2300);
+      const duration = clamp(480, length * 640, 1900);
       this.#flight = { start: performance.now(), duration, length, at, end, regionWidth: region.width };
     }
   }
@@ -195,8 +197,7 @@ export class Camera {
       this.#flight = null;
       return;
     }
-    const eased = time < 0.5 ? 2 * time * time : 1 - (2 - 2 * time) ** 2 / 2;
-    const [x, y, width] = at(eased * length);
+    const [x, y, width] = at(spring(time) * length);
     Object.assign(this, { x, y, scale: regionWidth / width });
   }
 
@@ -228,4 +229,10 @@ export class Camera {
   get #farthest(): number {
     return this.scaleOf(this.#tree.root) * 0.9;
   }
+}
+
+/** From 0 to 1, as a spring that does not swing: it leaves at once, and lands softly. */
+function spring(time: number): number {
+  const at = (x: number) => 1 - (1 + SPRING * x) * Math.exp(-SPRING * x);
+  return at(time) / at(1);
 }
