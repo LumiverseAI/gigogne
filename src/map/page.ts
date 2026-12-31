@@ -1,0 +1,155 @@
+// The map of one finished site, as one page of the web. It asks nothing to anybody: its code, its words and its font
+// are in it, its pictures are beside it, and a browser refuses to let it call another machine.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build as bundle } from 'esbuild';
+import { moduleFile } from '../build/module-file.ts';
+import { everyCard, type Release, type ReleaseCard } from '../release.ts';
+import type { PageCard, PageData } from './data.ts';
+import { escapeHtml } from './escape.ts';
+import { blockHtml, lineHtml, linkAttributes, textOf } from './html.ts';
+
+/** `script`: a piece of code of the program that serves the page, to load it again when it changes. */
+export async function makePage(
+  release: Release,
+  drawings: Map<string, string>,
+  { script = '' } = {},
+): Promise<string> {
+  const code = (await bundleCode(release, drawings)) + script;
+  const data = forScript(JSON.stringify(pageData(release)));
+  const parts: Record<string, string> = {
+    LANGUAGE: escapeHtml(release.language),
+    TITLE: escapeHtml(release.title),
+    SUMMARY: escapeHtml(textOf(release.card.summary)),
+    POLICY: policy(code, !!script),
+    STYLE: fonts() + asset('style.css'),
+    DATA: data,
+    CODE: code,
+  };
+  return asset('page.html').replace(/\{\{(\w+)\}\}/g, (_, name: string) => parts[name] ?? '');
+}
+
+const asset = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
+
+/** Inside a script nothing may look like its end: in JSON, a letter may be written by its number. */
+const forScript = (json: string) => json.replaceAll('<', '\\u003c');
+
+/** What the page may do. Its drawings are somebody's code: they cannot send what they show, nor load anything. */
+function policy(code: string, isLive: boolean): string {
+  const hash = createHash('sha256').update(code).digest('base64');
+  return [
+    "default-src 'none'",
+    `script-src 'sha256-${hash}' 'wasm-unsafe-eval'`,
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "media-src 'self' data: blob:",
+    'font-src data:',
+    'worker-src blob:',
+    `connect-src data: blob:${isLive ? " 'self'" : ''}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+}
+
+function fonts(): string {
+  const folder = dirname(createRequire(import.meta.url).resolve('@fontsource/barlow/package.json'));
+  return [400, 500, 600, 700]
+    .map(weight => {
+      const data = readFileSync(`${folder}/files/barlow-latin-${weight}-normal.woff2`).toString('base64');
+      return `@font-face{font-family:Barlow;font-weight:${weight};src:url(data:font/woff2;base64,${data})}`;
+    })
+    .join('');
+}
+
+/** The map, with the drawings that this site uses and no other: the name of one may tell what is hidden. */
+async function bundleCode(release: Release, drawings: Map<string, string>): Promise<string> {
+  const used = new Set(everyCard(release.card).flatMap(card => card.drawing?.name ?? []));
+  const app = moduleFile(new URL('./client/app.ts', import.meta.url));
+  const imports = [...used].map((name, i) => `import * as d${i} from ${JSON.stringify(drawings.get(name))};`);
+  const modules = [...used].map((name, i) => `${JSON.stringify(name)}: d${i}`);
+  const contents = [
+    `import { start } from ${JSON.stringify(app)};`,
+    ...imports,
+    `start({ ${modules.join(', ')} });`,
+  ].join('\n');
+
+  const { outputFiles } = await bundle({
+    stdin: { contents, resolveDir: dirname(fileURLToPath(import.meta.url)), loader: 'js' },
+    bundle: true,
+    minify: true,
+    write: false,
+    format: 'iife',
+    target: 'es2023',
+    legalComments: 'inline',
+    logLevel: 'silent',
+    loader: Object.fromEntries(
+      ['.glb', '.png', '.jpg', '.svg', '.webp', '.woff2'].map(end => [end, 'dataurl' as const]),
+    ),
+  });
+  return outputFiles[0]!.text.replaceAll('</script', '<\\/script');
+}
+
+function pageData(release: Release): PageData {
+  const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+  return {
+    title: release.title,
+    language: release.language,
+    asks: release.asks,
+    choices: Object.entries(release.choices).map(([name, options]) => ({
+      name,
+      options: options.map(option => ({ name: option, label: capital(option) })),
+    })),
+    colors: release.colors ?? {},
+    card: pageCard(release.card, false),
+  };
+}
+
+function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
+  const { address, label, title, state, look, names, same, drawing } = card;
+  const drawn = isDrawn || !!drawing;
+  return {
+    address,
+    kind: card.kind.split('/').at(-1)!,
+    label,
+    title,
+    summary: { html: lineHtml(card.summary), text: textOf(card.summary) },
+    body: { html: bodyHtml(card), text: textOf(card.body) },
+    ...(drawn && { markdown: { summary: card.summary, body: card.body } }),
+    fields: fieldValues(card),
+    state,
+    look,
+    for: card.for,
+    names,
+    same,
+    drawing,
+    ...(card.brought && { brought: { day: card.brought.at.slice(0, 10), isOld: !!card.brought.old } }),
+    cards: card.cards.map(inside => pageCard(inside, drawn)),
+  };
+}
+
+/** Its words, then its fields, then the button to where it lives. */
+function bodyHtml({ body, fields, url }: ReleaseCard): string {
+  const rows = [...Map.groupBy(fields, field => field.label)].map(([label, values]) => {
+    const shown = values.map(({ value, to }) =>
+      to === undefined ? escapeHtml(value) : `<a ${linkAttributes(`#${to}`)}>${escapeHtml(value)}</a>`,
+    );
+    return `<tr><th>${escapeHtml(label)}</th><td>${shown.join(', ')}</td></tr>`;
+  });
+  const table = rows.length ? `<table class="fields">${rows.join('')}</table>` : '';
+  const button = url ? `<a class="open" ${linkAttributes(url)}></a>` : '';
+  return blockHtml(body) + table + button;
+}
+
+/** The fields as a drawing reads them: a number is a number, and a link is a list of addresses. */
+function fieldValues({ fields }: ReleaseCard): PageCard['fields'] {
+  return Object.fromEntries(
+    [...Map.groupBy(fields, field => field.name)].map(([name, all]) => {
+      const [{ type, value }] = all as [ReleaseCard['fields'][number]];
+      if (type === 'link') return [name, all.map(field => field.to ?? field.value)];
+      return [name, type === 'number' ? Number(value) : value];
+    }),
+  );
+}

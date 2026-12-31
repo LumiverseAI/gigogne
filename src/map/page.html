@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{LANGUAGE}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{POLICY}}">
+<title>{{TITLE}}</title>
+<meta name="description" content="{{SUMMARY}}">
+<meta name="generator" content="Gigogne">
+<style>{{STYLE}}</style>
+</head>
+<body>
+<main id="map"></main>
+<svg id="lines" aria-hidden="true"></svg>
+<nav id="path"></nav>
+<div id="tools">
+  <label id="find">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
+    <input id="query" type="text" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits" aria-autocomplete="list">
+    <kbd>Ctrl K</kbd>
+  </label>
+  <div id="choices"></div>
+</div>
+<section id="results" hidden>
+  <div id="kinds" role="group"></div>
+  <ul id="hits" role="listbox"></ul>
+  <p id="nothing" hidden></p>
+</section>
+<div id="zoom">
+  <button type="button" data-zoom="in">+</button>
+  <button type="button" data-zoom="out">−</button>
+  <button type="button" data-zoom="all"></button>
+</div>
+<p id="hint"></p>
+<p id="count" class="unseen" aria-live="polite"></p>
+<noscript>This page is a map of cards, and it needs JavaScript. The same words are in site.json, beside it.</noscript>
+<script type="application/json" id="data">{{DATA}}</script>
+<script>{{CODE}}</script>
+</body>
+</html>

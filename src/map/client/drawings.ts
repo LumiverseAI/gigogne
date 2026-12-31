@@ -1,0 +1,194 @@
+// The drawings of the extensions: each has a picture for afar, and lives only where the reader is.
+import type { Render, SiteCard } from '../../index.ts';
+import type { DrawingModules } from '../data.ts';
+import type { Layout } from './layout.ts';
+import type { Node, Spot, Tree } from './tree.ts';
+import type { View } from './view.ts';
+
+interface Live {
+  stop(): void;
+  show(address?: string): void;
+  hasSteps: boolean;
+}
+
+/** A link smaller than this is a point of the drawing. */
+const POINT: [width: number, height: number] = [0.06, 0.12];
+
+export class Drawings {
+  readonly #modules: DrawingModules;
+  readonly #tree: Tree;
+  readonly #layout: Layout;
+  readonly #isStill: boolean;
+  readonly #probed = new Set<Node>();
+  /** One drawing lives at a time, the nearest to the reader: a 3D scene or a video may then be shared by all. */
+  #living: { node: Node; view: View; live: Live } | null = null;
+  /** A link moved: the cards must follow it. */
+  hasMoved = false;
+
+  constructor(modules: DrawingModules, tree: Tree, layout: Layout, isStill: boolean) {
+    this.#modules = modules;
+    this.#tree = tree;
+    this.#layout = layout;
+    this.#isStill = isStill;
+  }
+
+  get living(): Node | null {
+    return this.#living?.node ?? null;
+  }
+
+  /** The step that the reader came to. */
+  show(node: Node, step?: Node) {
+    if (this.#living?.node !== node) return;
+    const row = step && (node.shown.find(shown => this.#tree.standFor(shown) === step) ?? step);
+    this.#living.live.show(row?.card.address);
+  }
+
+  start(node: Node, view: View) {
+    this.stop();
+    const [left, top, width, height] = node.drawingArea!;
+    const host = view.near;
+    Object.assign(view.picture.style, { width: `${width}px`, height: `${height}px` });
+    host.style.cssText = `left:${left}px; top:${top}px; width:${width}px; height:${height}px; opacity:0`;
+    this.#living = { node, view, live: this.#render(node, host, false) };
+  }
+
+  stop() {
+    this.#living?.live.stop();
+    this.#living?.view.near.replaceChildren();
+    this.#living = null;
+  }
+
+  /** Looks where the living drawing has its links now. */
+  follow() {
+    if (this.#living?.view.isOn) this.#measure(this.#living.node, this.#living.view.near);
+  }
+
+  isProbed(node: Node): boolean {
+    return !node.shown.length || this.#probed.has(node);
+  }
+
+  /** Draws once out of sight, to know where the cards are on it: then only can they have a place. */
+  probe(node: Node, view: View, again = false) {
+    this.#probed.add(node);
+    this.#layout.inside(node);
+    const [, , width, height] = node.drawingArea!;
+    const host = view.near;
+    const { display } = view.element.style;
+    Object.assign(view.element.style, { opacity: '0', display: '' });
+    view.picture.style.display = '';
+    host.style.cssText = `left:0; top:0; width:${width}px; height:${height}px; opacity:0`;
+    this.#render(node, host, false, live => {
+      this.#measure(node, host);
+      node.hasSteps = live.hasSteps && node.shown.some(row => !node.spots[row.card.address]);
+      live.stop();
+      host.replaceChildren();
+      view.element.style.display = display;
+      this.#layout.inside(node);
+      this.hasMoved = true;
+      // Now that the cards have a place, the drawing has another size: it may put its links elsewhere.
+      const [, , w, h] = node.drawingArea!;
+      if (!again && (w !== width || h !== height)) this.probe(node, view, true);
+    });
+  }
+
+  /** The picture for afar: drawn once and kept, and its drawing is over. A browser allows few 3D scenes at once. */
+  picture(node: Node, view: View) {
+    const [, , width, height] = node.drawingArea!.map(Math.round) as [number, number, number, number];
+    const size = `${width}x${height}`;
+    const host = view.far;
+    host.style.transform = `translate(${node.drawingArea![0]}px,${node.drawingArea![1]}px)`;
+    if (host.dataset.size === size) return;
+    host.dataset.size = size;
+    Object.assign(host.style, { left: 0, top: 0, width: `${width}px`, height: `${height}px` });
+    this.#render(node, host, true, live => {
+      for (const canvas of host.querySelectorAll('canvas')) keepPicture(canvas);
+      live.stop();
+    });
+  }
+
+  /** `then`: it is drawn. When it fails there is nothing, and the reader has the words. */
+  #render(node: Node, host: HTMLElement, far: boolean, then?: (live: Live) => void): Live {
+    const stop = new AbortController();
+    let shows: { show(address?: string): void } | undefined;
+    const fail = (error: unknown) => {
+      console.error(`The drawing of "${node.card.title}" failed.`, error);
+      stop.abort();
+      host.replaceChildren();
+    };
+    const live: Live = {
+      hasSteps: false,
+      stop: () => stop.abort(),
+      show(address) {
+        try {
+          shows?.show(address);
+        } catch (error) {
+          fail(error);
+        }
+      },
+    };
+    const finish = (result: Awaited<ReturnType<Render>>) => {
+      shows = result ?? undefined;
+      live.hasSteps = !!shows;
+      then?.(live);
+    };
+
+    host.replaceChildren();
+    const card = { ...shapeOf(node), cards: node.shown.map(shapeOf) };
+    try {
+      const { render } = this.#modules[node.card.drawing!.name]!;
+      const result = render(host, card, { far, still: far || this.#isStill, signal: stop.signal });
+      if (result instanceof Promise) result.then(finish, fail);
+      else finish(result);
+    } catch (error) {
+      fail(error);
+    }
+    return live;
+  }
+
+  /** A link to a card says where that card is on the drawing. */
+  #measure(node: Node, host: HTMLElement) {
+    const area = host.getBoundingClientRect();
+    if (!area.width || !area.height) return;
+    for (const link of host.querySelectorAll('a[href^="#"]')) {
+      const address = this.#tree.linked(link.getAttribute('href')!)?.card.address;
+      if (address === undefined) continue;
+      const box = link.getBoundingClientRect();
+      const [x, y] = [(box.x - area.x) / area.width, (box.y - area.y) / area.height];
+      const [width, height] = [box.width / area.width, box.height / area.height];
+      const isPoint = width < POINT[0] && height < POINT[1];
+      const spot: Spot = isPoint ? [x + width / 2, y + height / 2] : [x, y, width, height];
+      if (hasJumped(node.spots[address], spot)) this.hasMoved = true;
+      node.spots[address] = spot;
+    }
+  }
+}
+
+/** A card moves with its place on the drawing. A point has only a line that leads to it, and the line follows. */
+function hasJumped(before: Spot | undefined, now: Spot): boolean {
+  if (before?.length !== now.length) return true;
+  return now.length === 4 && now.some((value, i) => Math.abs(value - before[i]!) > 0.004);
+}
+
+/** The card, as the function of an extension knows it. */
+function shapeOf({ card, kids }: Node): SiteCard {
+  const { address, kind, title, markdown, state, fields } = card;
+  return {
+    address,
+    kind,
+    title,
+    summary: markdown?.summary ?? '',
+    body: markdown?.body ?? '',
+    state: state?.name,
+    fields,
+    cards: kids.map(shapeOf),
+  };
+}
+
+function keepPicture(canvas: HTMLCanvasElement) {
+  if (!canvas.width || !canvas.height) return;
+  const picture = document.createElement('canvas');
+  Object.assign(picture, { width: canvas.width, height: canvas.height });
+  picture.style.cssText = canvas.style.cssText;
+  picture.getContext('2d')!.drawImage(canvas, 0, 0);
+  canvas.replaceWith(picture);
+}

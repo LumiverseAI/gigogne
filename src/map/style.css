@@ -1,0 +1,639 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff, #1d1b18);
+  --ink: light-dark(#141414, #f3f0e8);
+  --soft: light-dark(#55534e, #b9b3a5);
+  --line: light-dark(#00000022, #ffffff2b);
+  --accent: light-dark(#1a47cf, #9db6ff);
+  --alert: light-dark(#a81a0a, #ff9c8a);
+  --sky: light-dark(#efeade, #100f0d);
+  --lifted: 0 2px 6px #0002, 0 10px 30px #00000024;
+  --code: ui-monospace, Consolas, monospace;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: whatever else is said of it. */
+  display: none !important;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  background: var(--sky);
+  color: var(--ink);
+  font:
+    400 17px / 1.45 Barlow,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  overscroll-behavior: none;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+kbd {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 5px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+/* Heard, and not seen. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+noscript {
+  position: fixed;
+  inset: 40px;
+}
+
+/* The map. A card has one size of its own, 1600 by 1000: the camera makes it big or small. */
+#map {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#map.held {
+  cursor: grabbing;
+}
+#lines {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  fill: currentColor;
+}
+.card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  border-radius: 44px;
+  background: var(--sheet);
+  color: var(--text, var(--ink));
+  box-shadow:
+    0 10px 24px #0000001f,
+    0 44px 110px #0000002e;
+  contain: layout style;
+  cursor: pointer;
+}
+.card:not(.here):hover {
+  box-shadow:
+    0 10px 24px #0003,
+    0 60px 140px #00000059;
+}
+.card.here {
+  cursor: default;
+}
+/* The step of a drawing that the reader came to. */
+.card.at {
+  outline: 14px solid var(--ink);
+  outline-offset: 6px;
+}
+
+/* The papers. */
+.card.root {
+  background: none;
+  box-shadow: none;
+}
+.card.top {
+  --sheet: var(--card-color);
+  --text: #141414;
+  --soft: #141414c9;
+  --line: #14141433;
+  --accent: #0b2f9c;
+}
+.card.paper {
+  --sheet: var(--paper);
+}
+.card.tint {
+  --sheet: color-mix(in oklab, var(--card-color) 34%, var(--paper));
+}
+.card.good {
+  --sheet: light-dark(#dff3e1, #15331c);
+}
+.card.alert {
+  --sheet: light-dark(#ffe0d8, #43190f);
+}
+.card.dashed {
+  --sheet: var(--paper);
+  outline: 7px dashed var(--soft);
+  outline-offset: -26px;
+}
+.card.dark {
+  --sheet: light-dark(#17181c, #2c2f36);
+  --text: #f3f0e8;
+  --soft: #b5b8c2;
+  --line: #ffffff2e;
+  --accent: #a9bfff;
+}
+/* A kind that says its paper keeps the ink of the page. */
+.card.top:is(.good, .alert, .dashed) {
+  --text: var(--ink);
+}
+
+/* What a card holds. */
+.enter {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: none;
+  border-radius: 44px;
+  padding: 0;
+}
+.enter:focus-visible {
+  outline-width: 16px;
+  outline-offset: 10px;
+}
+.head {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.head h2 {
+  margin: 0;
+  font-weight: 700;
+  font-size: 62px;
+  line-height: 1.04;
+  letter-spacing: -0.012em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.head h2.code {
+  font: 600 46px / 1.15 var(--code);
+  letter-spacing: -0.03em;
+}
+.lead {
+  margin: 16px 0 0;
+  font-size: 30px;
+  line-height: 1.36;
+  text-wrap: pretty;
+}
+.tag {
+  margin: 0 0 12px;
+  font-weight: 600;
+  font-size: 25px;
+  line-height: 1.2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  color: var(--soft);
+}
+.alert .tag {
+  color: var(--alert);
+}
+.tag span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.sign {
+  width: 0.62em;
+  height: 0.62em;
+  margin-right: 0.3em;
+  border-radius: 0.13em;
+  box-shadow: inset 0 0 0 0.08em currentColor;
+}
+.sign.full {
+  background: currentColor;
+}
+.sign.half {
+  background: linear-gradient(90deg, currentColor 50%, transparent 0);
+}
+.sign.faint {
+  opacity: 0.35;
+}
+.sign.alert {
+  background: #c8210f;
+  box-shadow: none;
+  border-radius: 50%;
+}
+.body {
+  position: absolute;
+  font-size: 27px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.body > :first-child {
+  margin-top: 0;
+}
+.body p {
+  margin: 0 0 0.7em;
+}
+.body :is(ol, ul) {
+  padding-left: 1.2em;
+  margin: 0.3em 0 0.8em;
+}
+.body li {
+  margin-bottom: 0.35em;
+}
+.body blockquote {
+  margin: 0.4em 0 0.8em;
+  padding-left: 0.9em;
+  border-left: 0.15em solid var(--line);
+}
+.body :is(img, video) {
+  max-width: 100%;
+  max-height: 480px;
+  border-radius: 14px;
+}
+.card a {
+  color: var(--accent);
+  text-underline-offset: 0.16em;
+  text-decoration-thickness: 0.07em;
+}
+.card a:hover {
+  text-decoration-thickness: 0.12em;
+}
+.body a.open {
+  display: inline-block;
+  margin: 0.3em 0.5em 0 0;
+  padding: 0.35em 0.8em;
+  border: 3px solid var(--line);
+  border-radius: 0.6em;
+  font-weight: 600;
+  text-decoration: none;
+}
+:is(.body, .lead) code {
+  font: 500 0.86em / 1.4 var(--code);
+  overflow-wrap: anywhere;
+}
+.body table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.93em;
+  line-height: 1.35;
+}
+.body :is(th, td) {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.5em 0.9em 0.5em 0;
+  border-bottom: 2px solid var(--line);
+}
+.body th {
+  color: var(--soft);
+  font-weight: 600;
+}
+.body .fields th {
+  width: 1%;
+  white-space: nowrap;
+}
+.body .code {
+  position: relative;
+  margin: 0.4em 0 0.9em;
+}
+.body pre {
+  margin: 0;
+  background: light-dark(#0000000d, #ffffff12);
+  border-radius: 0.6em;
+  padding: 1.1em 1.1em 1em;
+  font-size: 0.8em;
+  line-height: 1.5;
+  overflow: hidden;
+  user-select: text;
+}
+.copy {
+  position: absolute;
+  right: 0.4em;
+  top: 0.2em;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  font-size: 0.72em;
+  padding: 0.5em;
+  color: var(--soft);
+}
+.copy:hover {
+  color: var(--text, var(--ink));
+}
+.brought {
+  font-weight: 500;
+}
+.brought.old {
+  color: var(--alert);
+}
+.more {
+  position: absolute;
+  left: 60px;
+  bottom: 44px;
+  border: 3px solid var(--line);
+  background: none;
+  border-radius: 16px;
+  font-weight: 600;
+  font-size: 25px;
+  padding: 12px 20px;
+  color: var(--soft);
+}
+.more:hover {
+  border-color: currentColor;
+}
+
+/* The drawing of a card. */
+.picture {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.picture > div {
+  position: absolute;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+.card .picture a {
+  color: inherit;
+}
+.picture canvas {
+  display: block;
+}
+.far {
+  pointer-events: none;
+}
+.far canvas {
+  width: 100%;
+  height: 100%;
+}
+.near a:focus-visible {
+  outline-width: 8px;
+}
+
+/* What floats above the map. */
+#path,
+#find,
+#zoom,
+#results,
+#hint,
+#choices > div {
+  background: var(--paper);
+  border-radius: 12px;
+  box-shadow: var(--lifted);
+}
+#path {
+  position: fixed;
+  left: 16px;
+  top: 14px;
+  max-width: calc(100vw - 660px);
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 8px 16px;
+  font-weight: 600;
+  font-size: 16px;
+}
+#path a {
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 2px solid var(--line);
+}
+#path a:hover {
+  border-color: currentColor;
+}
+#tools {
+  position: fixed;
+  right: 16px;
+  top: 14px;
+  display: flex;
+  gap: 10px;
+}
+#find {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  width: 290px;
+  padding: 0 13px;
+}
+#find:focus-within {
+  outline: 3px solid var(--accent);
+}
+#find svg {
+  flex: none;
+  width: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+#query {
+  flex: 1;
+  border: 0;
+  background: none;
+  height: 100%;
+  outline: 0;
+  font-weight: 500;
+}
+#query::placeholder {
+  color: var(--soft);
+  opacity: 1;
+}
+#choices {
+  display: flex;
+  gap: 10px;
+}
+#choices > div {
+  display: flex;
+  padding: 3px;
+  height: 44px;
+}
+#choices button {
+  border: 0;
+  background: none;
+  border-radius: 9px;
+  padding: 0 11px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--soft);
+}
+:is(#choices, #kinds) button[aria-pressed="true"],
+#hits li[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+#results {
+  position: fixed;
+  right: 16px;
+  top: 68px;
+  width: 424px;
+  max-height: calc(100vh - 90px);
+  overflow: auto;
+  padding: 14px 12px;
+}
+#kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 4px 8px;
+}
+#kinds button {
+  border: 1px solid var(--line);
+  background: none;
+  border-radius: 20px;
+  padding: 0 12px;
+  min-height: 34px;
+  font-size: 15px;
+  font-weight: 500;
+}
+#hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#hits li {
+  padding: 9px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  scroll-margin: 8px;
+}
+#hits b {
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+#hits p {
+  margin: 1px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#hits .where {
+  font-size: 14px;
+  opacity: 0.72;
+  margin: 0;
+}
+#nothing {
+  margin: 6px 12px;
+}
+#zoom {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+}
+#zoom button {
+  border: 0;
+  background: none;
+  width: 44px;
+  height: 42px;
+  font-weight: 600;
+  font-size: 20px;
+  border-radius: 9px;
+  padding: 0;
+}
+#zoom button[data-zoom="all"] {
+  font-size: 14px;
+}
+#zoom button:hover {
+  background: var(--line);
+}
+#hint {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  margin: 0;
+  padding: 9px 18px;
+  font-weight: 500;
+  transition: opacity 0.5s;
+  white-space: nowrap;
+}
+#hint.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 1080px) {
+  #path {
+    max-width: calc(100vw - 32px);
+    top: 66px;
+    min-height: 36px;
+    padding: 4px 12px;
+    font-size: 15px;
+  }
+  #tools {
+    left: 16px;
+  }
+  #find {
+    flex: 1;
+  }
+  #results {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: auto;
+    max-height: 50vh;
+    border-radius: 16px 16px 0 0;
+  }
+  #hint {
+    display: none;
+  }
+  #zoom {
+    flex-direction: row;
+    bottom: 10px;
+    right: 50%;
+    transform: translateX(50%);
+  }
+  #zoom button {
+    width: 58px;
+  }
+}
+/* A card stands up, and is 800 wide. */
+@media (max-width: 759px) {
+  #find kbd {
+    display: none;
+  }
+  #choices button {
+    padding: 0 8px;
+    font-size: 14px;
+  }
+  .head h2 {
+    font-size: 44px;
+  }
+  .head h2.code {
+    font-size: 32px;
+  }
+  .lead {
+    font-size: 22px;
+  }
+  .tag {
+    font-size: 18px;
+  }
+}
