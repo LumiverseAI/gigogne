@@ -35,7 +35,8 @@ async function everyPage<T>(first: string, ctx: ReadContext): Promise<T[]> {
 
 export const github = defineExtension({
   kinds: {
-    issue: {
+    // Not "issue": it would hide the kind of this name that comes with Gigogne.
+    ticket: {
       fields: { labels: 'text', changed: 'date' },
       published: ['labels', 'changed', 'url'],
       look: 'alert',
@@ -52,7 +53,7 @@ export const github = defineExtension({
           .map(
             (issue): Card => ({
               id: String(issue.number),
-              kind: 'issue',
+              kind: 'ticket',
               title: issue.title,
               body: issue.body ?? '',
               url: issue.html_url,

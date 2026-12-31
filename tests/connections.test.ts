@@ -54,6 +54,16 @@ test('GitHub: the issues of all the pages, without the pull requests', async () 
   );
 });
 
+test('a connection changes no mark that comes with Gigogne', async () => {
+  const marks = '<!-- @issue #noise since=2.1 -->\n## It hums\n\n<!-- @result #test took=3 -->\n## It runs';
+  for (const name of ['github', 'jira', 'confluence', 'junit']) {
+    const call = name === 'jira' || name === 'confluence' ? `${name}('acme.atlassian.net')` : name;
+    const files = { 'docs/rotor.md': page(`# The rotor\n\n${marks}`) };
+    const { errors } = await site(name, call, '', files).build();
+    assert.deepEqual(errors, [], name);
+  }
+});
+
 test('GitHub: the issues of a private repository stay inside', async () => {
   const transport = service({
     '/repos/acme/rotor': [{ private: true }],
