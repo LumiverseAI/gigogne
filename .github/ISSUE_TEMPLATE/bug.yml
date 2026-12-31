@@ -1,0 +1,26 @@
+name: Something is wrong
+description: Gigogne does not do what it says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        A card that is seen by somebody who may not see it goes in
+        [a private report](https://github.com/LumiverseAI/gigogne/security/advisories/new), and not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you saw, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: page
+    attributes:
+      label: The smallest page or extension that shows it
+      render: md
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Gigogne 0.1.0, Node 24.2, Windows 11, Chrome 148

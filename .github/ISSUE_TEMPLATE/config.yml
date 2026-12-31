@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A card is seen by somebody who may not see it
+    url: https://github.com/LumiverseAI/gigogne/security/advisories/new
+    about: A private report, for anything that lets a secret out.
