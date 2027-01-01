@@ -12,8 +12,11 @@ import { checkFields, isSafeUrl, list } from './values.ts';
 
 /** A source that says nothing for so long is given up. */
 const SILENCE_MS = 60_000;
-/** An answer that lost more than half of its cards is not believed: a service often answers less, and rarely fails. */
-const ENOUGH_TO_DOUBT = 10;
+/**
+ * An answer that lost more than half of its cards is not believed: a service often answers less, and rarely fails.
+ * When fewer than these are gone, the work may just be done.
+ */
+const ENOUGH_TO_DOUBT = 5;
 
 const CARD_KEYS = [
   'id',
@@ -96,8 +99,11 @@ export class Sources {
 
     try {
       const answer = await this.#read(mark);
+      const { extension } = mark.asks.source;
+      const count = (cards: Card[] = []) =>
+        countShown(cards, card => !!this.#names.kindFor(extension, card.kind));
       const [now, before] = [count(answer.cards), count(last?.cards)];
-      if (last && before >= ENOUGH_TO_DOUBT && now < before / 2) {
+      if (last && before - now >= ENOUGH_TO_DOUBT && now < before / 2) {
         const advice = `delete ${this.#store.folder.split('/').at(-1)}/${file} if this is right`;
         this.#report.warn(
           mark.at,
@@ -170,7 +176,27 @@ const isInProject = (path: string) => !/^[\\/]|^\w:|(^|[\\/])\./.test(path);
 
 /** The cards inside a card. What is no list holds none, and is told when the card is read. */
 const inside = (cards: unknown): Card[] => (Array.isArray(cards) ? cards : []);
-const count = (cards: unknown): number => inside(cards).reduce((n, card) => n + 1 + count(card?.cards), 0);
+
+/** Plain words on one line. */
+const titleOf = (card: Card) =>
+  String(card?.title ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Why a card is not on the map. `seen`: the ids of those before it. */
+function whyLeftOut(card: Card, seen: Set<string>): string | undefined {
+  const id = String(card?.id ?? '');
+  if (!id || !titleOf(card)) return 'a card without id or title is left out';
+  if (seen.has(id)) return 'a second card with this id is left out';
+  seen.add(id);
+  return undefined;
+}
+
+/** How many cards of an answer can be shown: a service that fails may send as many as before, and all empty. */
+function countShown(cards: Card[], hasKind: (card: Card) => boolean, seen = new Set<string>()): number {
+  const shown = cards.filter(card => !whyLeftOut(card, seen) && hasKind(card));
+  return shown.reduce((n, card) => n + countShown(inside(card.cards), hasKind, seen), shown.length);
+}
 
 /**
  * The cards of last time, for those who may see them both times: the words are those of last time, and the new answer
@@ -179,7 +205,8 @@ const count = (cards: unknown): number => inside(cards).reduce((n, card) => n + 
 function closeWhatIsGone(before: Card[], now: Card[], audiences: Audiences): Card[] {
   const accessNow = new Map<string, Card['access']>();
   const note = (card: Card) => {
-    accessNow.set(String(card?.id), card?.access);
+    // Of two with the same id, the first is the card.
+    if (!accessNow.has(String(card?.id))) accessNow.set(String(card?.id), card?.access);
     inside(card?.cards).forEach(note);
   };
   now.forEach(note);
@@ -227,14 +254,11 @@ class SourceCards {
   add(card: Card, into: Draft) {
     const { source } = this.#mark.asks;
     const id = String(card?.id ?? '');
-    const title = String(card?.title ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
+    const title = titleOf(card);
     const at = `${this.#mark.at} ${fullName(source)} ${id}`.trim();
     const warn = (message: string) => this.#report.warn(at, message);
-    if (!id || !title) return warn('a card without id or title is left out');
-    if (this.#seen.has(id)) return warn('a second card with this id is left out');
-    this.#seen.add(id);
+    const why = whyLeftOut(card, this.#seen);
+    if (why) return warn(why);
     for (const key of Object.keys(card))
       if (!(CARD_KEYS as string[]).includes(key)) warn(`a card has no "${key}"`);
 

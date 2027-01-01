@@ -132,6 +132,21 @@ test('when the service fails, the site keeps the last whole answer and says its 
   assert.equal(built.card('rotor#t', 'internal')!.brought!.old, true);
 });
 
+const faults = (length: number) => Array.from({ length }, (_, i) => `Fault ${i}`);
+for (const [what, before, after, isBelieved] of [
+  ['as many cards, which are all the same one', faults(12), faults(12).fill('Fault 0'), false],
+  ['as many cards, without a title', faults(12), faults(12).fill(''), false],
+  ['no card, after nine', faults(9), [], false],
+  ['one card, after three', faults(3), ['Fault 0'], true],
+] as const)
+  test(`an answer that brings ${what} ${isBelieved ? 'takes' : 'never takes'} the place of the last one`, async () => {
+    const s = site();
+    await s.build({ transport: transport(says(...before)).fake });
+    const { warnings } = await s.build({ transport: transport(says(...after)).fake });
+    assert.equal(/cards, and brought/.test(warnings.join()), !isBelieved);
+    assert.deepEqual(titles(await s.build({ offline: true })), isBelieved ? after : before);
+  });
+
 test('a service that never worked is an error, and the site is there', async () => {
   const built = await site().build({ transport: transport(status(401)).fake });
   assert.match(built.errors.join(), /failed, and it never worked before: it answers 401/);
