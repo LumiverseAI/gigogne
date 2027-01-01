@@ -1103,6 +1103,8 @@ read('a film plays where the reader is, and a click stops it', async page => {
   assert.match((await page.locator('.far video').first().getAttribute('poster')) ?? '', /^files\/\w+\.png$/);
   await page.goto(`${cinema}#/#turn`);
   await calm(page);
+  // It starts once it is read, which may be after the map is calm.
+  await page.waitForFunction(() => [...document.querySelectorAll('video')].some(film => !film.paused));
   assert.equal(await playing(page), 1);
   const film = page.locator('.near video');
   const box = (await film.boundingBox())!;
