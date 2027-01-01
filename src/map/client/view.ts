@@ -26,8 +26,10 @@ export class View {
   isOn = false;
   /** It or a card inside it is on the screen. */
   isLit = false;
-  /** Where it is on the screen. */
-  screen: [x: number, y: number, width: number, height: number] = [0, 0, 0, 0];
+  /** Where it is on the sheet. */
+  place: [x: number, y: number, width: number, height: number] = [0, 0, 0, 0];
+  /** What the browser was last told of its place. Empty: it must be told again. */
+  written = '';
 
   /** Seen from far: where its title is and how big, and whether its sentence and its tag are seen. */
   farTop = 0;
@@ -89,6 +91,22 @@ export class View {
       this.#parts.set(key, found);
     }
     return found;
+  }
+
+  /** The browser works for each style that one writes, even for the same: most cards stay where they are. */
+  put(width: number, height: number, unit: number, zIndex: number, opacity: number) {
+    const [x, y] = this.place;
+    const transform = `translate(${x}px,${y}px) scale(${unit})`;
+    const written = `${transform}${width} ${height} ${zIndex} ${opacity}`;
+    if (written === this.written) return;
+    this.written = written;
+    Object.assign(this.element.style, {
+      width: `${width}px`,
+      height: `${height}px`,
+      zIndex: String(zIndex),
+      transform,
+      opacity: String(opacity),
+    });
   }
 
   setInert(isInert: boolean) {

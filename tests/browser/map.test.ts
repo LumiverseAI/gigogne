@@ -479,6 +479,57 @@ describe('a reader', { concurrency: 3 }, () => {
   });
 
   read(
+    'on the way to a card, most images only move what is drawn, and none makes the card jump',
+    async page => {
+      const button = await middleOf(page, 'How it works');
+      await page.evaluate(() => {
+        const images: { cards: string; width: number; left: number }[] = [];
+        Object.assign(window, { images });
+        const all = [...document.querySelectorAll<HTMLElement>('.card')];
+        const card = all.find(one => one.querySelector('h2')?.textContent === 'How it works')!;
+        const look = () => {
+          const { width, left } = card.getBoundingClientRect();
+          images.push({ cards: all.map(one => one.style.transform).join(), width, left });
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.mouse.click(...button);
+      await page.waitForTimeout(150);
+      await calm(page);
+      assert.equal(await here(page), 'machine');
+      const images = await page.evaluate(
+        () => (window as unknown as { images: { cards: string; width: number; left: number }[] }).images,
+      );
+      const moved = images.filter((image, i) => i && Math.abs(image.width - images[i - 1]!.width) > 0.5);
+      assert.ok(moved.length > 10, `${moved.length} images`);
+      const drawn = new Set(moved.map(({ cards }) => cards)).size;
+      assert.ok(
+        drawn < moved.length / 2,
+        `${moved.length} images, and the cards are drawn for ${drawn} of them`,
+      );
+      // Drawn again or only moved, the card is where the eye sees it.
+      const steps = moved.slice(1).map(({ width }, i) => width / moved[i]!.width);
+      assert.ok(Math.min(...steps) > 0.9 && Math.max(...steps) < 1.9, `it grows by ${steps}`);
+    },
+  );
+
+  read('who goes at once to a card finds the words of those in it', async page => {
+    await page.reload();
+    const empty = await page.evaluate(async () => {
+      location.hash = '#/machine';
+      const map = document.getElementById('map')!;
+      while (map.dataset.here !== 'machine') await new Promise(requestAnimationFrame);
+      const inside = [...document.querySelectorAll<HTMLElement>('.card')].filter(card => {
+        const { width, left, top } = card.getBoundingClientRect();
+        return width > 90 && width < innerWidth / 2 && left >= 0 && left < innerWidth && top >= 0;
+      });
+      return inside.length ? inside.filter(card => !card.querySelector('.cover h2')).length : -1;
+    });
+    assert.equal(empty, 0);
+  });
+
+  read(
     'a phone keeps few pictures of the map, at rest and on the way',
     async page => {
       const browser = await page.context().newCDPSession(page);
@@ -693,7 +744,7 @@ describe('a reader', { concurrency: 3 }, () => {
     'the state of a card is seen from far, and no word of its title is cut',
     async page => {
       const seen = await page
-        .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
+        .locator('.card:visible:not(.here)', { has: page.locator('.cover h2', { hasText: 'Recommenced' }) })
         .evaluateAll(cards =>
           cards.map(card => {
             const sign = card.querySelector('.from-far')!;
@@ -978,6 +1029,8 @@ describe('a reader', { concurrency: 3 }, () => {
             return width / innerWidth;
           });
         const shares: number[] = [];
+        // On a small screen it is too small for words: they are written once the map has been at rest for a moment.
+        await page.locator('.cover h2', { hasText: 'How it works' }).first().waitFor({ state: 'attached' });
         for (let share = 0; share < 0.8 && shares.length < 24; shares.push(share)) {
           assert.deepEqual(await wrong(), [], `when the card takes ${share} of the screen`);
           share = await nearer();

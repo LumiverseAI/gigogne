@@ -17,6 +17,8 @@ const SMALLEST_READ = 40;
 /** A title of more letters than this is written smaller, and one of more than the second, smaller again. */
 const LONG_TITLES = [44, 90] as const;
 const LONG_SENTENCE = 170;
+/** A card that takes this share of the width of the screen has no shadow: one is in it, or going there. */
+const WIDE = 1.2;
 /** The size of code beside words, from the one we want to the least: then its lines are cut. */
 const CODE_SIZES = [0.8, 0.7, 0.62];
 /** In a table of more columns, on a phone, each row is a small list. */
@@ -27,14 +29,35 @@ const MADE_AHEAD = 900;
 /** While the map moves, so many milliseconds of each image may go to write cards: more, and it would stop. */
 const WRITING_MOVING = 4;
 const WRITING_STILL = 8;
+/** Before a flight, so many of the cards where one lands are made: nobody feels it, and they are there. */
+const MADE_BEFORE = 12;
 /** What is written before the eyes of the reader comes in this many seconds. */
 const APPEAR = 0.18;
 /** A card feels the mouse from so many pixels around it. */
 const REACH = 60;
 /** How strongly it comes towards it: by 8 pixels at most. */
 const PULL = 20;
+/**
+ * While the map moves, its picture is drawn again when it is so many times too small, and its letters are soft, or too
+ * big, and it no longer fills the screen.
+ */
+const STRETCH = { in: 2, out: 1.5 };
+/** Or when one went this far to a side, as a share of the screen. What is as far out of the screen is drawn too. */
+const MARGIN = 0.3;
+/** After so many seconds without a movement, the map is at rest: its picture is drawn for the place where it is. */
+const REST = 0.08;
+/** And after so many, there is time for the cards that nobody has seen yet. */
+const IDLE = 0.25;
 /** The words from far leave their place to those from near, or the contrary, in this many. */
 const TURN = 0.24;
+
+/** A view of the map: the point of the world in the middle, and where that is on the screen. */
+interface Drawn {
+  x: number;
+  y: number;
+  scale: number;
+  middle: [x: number, y: number];
+}
 
 /** What a card has from the one around it. */
 interface Around {
@@ -47,7 +70,8 @@ interface Around {
 }
 
 export class Cards {
-  readonly #map = byId('map');
+  /** All the cards are on it. */
+  readonly #sheet = byId('sheet');
   readonly #lines = document.getElementById('lines') as unknown as SVGSVGElement;
   readonly #views = new Map<Node, View>();
   readonly #nodes = new WeakMap<Element, Node>();
@@ -70,6 +94,12 @@ export class Cards {
   mouse: [number, number] | null = null;
   /** The mouse as the cards feel it: they take their time to follow, and to go back once it has left. */
   readonly #hand = { x: 0, y: 0, force: 0 };
+  /** The view for which the cards are drawn. */
+  #drawn: Drawn = { x: 0, y: 0, scale: 0, middle: [0, 0] };
+  /** How much bigger the cards are seen than they are drawn. */
+  #stretch = 1;
+  /** For how many seconds the map has been where it is, and the mouse too. */
+  readonly #rest = { view: '', map: 0, mouse: 0 };
 
   constructor(
     tree: Tree,
@@ -85,7 +115,7 @@ export class Cards {
     this.#drawings = drawings;
     this.#words = words;
     this.#isStill = isStill;
-    this.#map.append(this.#lines);
+    this.#sheet.append(this.#lines);
   }
 
   /** The card of an element of the page. */
@@ -104,7 +134,7 @@ export class Cards {
     element.classList.add(node.paper, ...(node.card.look ? [node.card.look] : []));
     if (node.color) element.style.setProperty('--card-color', `light-dark(${node.color})`);
     enter.ariaLabel = `${this.#words.enter}: ${node.card.title}. ${node.card.summary.text}`;
-    this.#map.append(element);
+    this.#sheet.append(element);
     return view;
   }
 
@@ -208,6 +238,11 @@ export class Cards {
     if (!node.goal) return;
     this.#writeCover(node);
     this.#writeWords(node);
+  }
+
+  /** And what one sees in it. */
+  prepareInside(node: Node) {
+    for (const kid of this.#tree.wantedKids(node).slice(0, MADE_BEFORE)) if (kid.goal) this.#writeCover(kid);
   }
 
   /** A browser measures only what is on the page. */
@@ -353,15 +388,59 @@ export class Cards {
 
   // ------------------------------------------------------------------------------------------ one image
 
-  paint(here: Node, seconds: number, isMoving: boolean) {
-    this.#seconds = seconds;
+  /**
+   * To draw every word again for each image would take all the time there is. While one moves over the map, the cards
+   * stay as they were drawn a moment ago, and the graphics card moves and stretches them all at once.
+   * `isArranging`: they also go to other places on the map.
+   */
+  paint(here: Node, seconds: number, isMoving: boolean, isArranging: boolean) {
+    this.#seconds += seconds;
+    const isDue = this.#isDue(seconds) || isArranging;
+    this.#moveSheet(isDue);
+    if (!isDue) {
+      this.isWriting = true;
+      return;
+    }
     this.isWriting = false;
     this.#missing = [];
-    this.#followMouse(seconds);
+    this.#followMouse(this.#seconds);
     this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here);
     this.#paintLines(here);
     // Who wants no movement sees none that a long image could stop.
     this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
+    this.#seconds = 0;
+  }
+
+  get #view(): Drawn {
+    const { x, y, scale, region } = this.#camera;
+    return { x, y, scale, middle: [region.x + region.width / 2, region.y + region.height / 2] };
+  }
+
+  /** Whether the picture of the cards is no longer good enough for this view, or there is time to draw it again. */
+  #isDue(seconds: number): boolean {
+    const { x, y, scale } = this.#view;
+    const rest = this.#rest;
+    const now = JSON.stringify(this.#view);
+    rest.map = now === rest.view ? rest.map + seconds : 0;
+    rest.view = now;
+    const drawn = this.#drawn;
+    const stretch = scale / drawn.scale;
+    const isFar =
+      Math.abs(x - drawn.x) * scale > MARGIN * innerWidth ||
+      Math.abs(y - drawn.y) * scale > MARGIN * innerHeight;
+    return this.#isStill || isFar || stretch > STRETCH.in || stretch < 1 / STRETCH.out || rest.map > REST;
+  }
+
+  /** Puts what is drawn where it is now seen. */
+  #moveSheet(isDrawn: boolean) {
+    const view = this.#view;
+    if (isDrawn) this.#drawn = view;
+    const drawn = this.#drawn;
+    this.#stretch = view.scale / drawn.scale;
+    const left = view.middle[0] + (drawn.x - view.x) * view.scale - drawn.middle[0] * this.#stretch;
+    const top = view.middle[1] + (drawn.y - view.y) * view.scale - drawn.middle[1] * this.#stretch;
+    const transform = `translate(${left}px,${top}px) scale(${this.#stretch})`;
+    if (this.#sheet.style.transform !== transform) this.#sheet.style.transform = transform;
   }
 
   /** What a few milliseconds allow, and one cover or the words of one card at least: the next image takes the rest. */
@@ -376,9 +455,14 @@ export class Cards {
     }
   }
 
+  /** On the way, the cards stay as they are drawn: what would change little by little would stay half done. */
+  get #isAtOnce(): boolean {
+    return this.#isStill || !this.#rest.map;
+  }
+
   /** What was written before the eyes of the reader comes softly. */
   #appear(share: number): number {
-    if (share === 1 || this.#isStill) return 1;
+    if (share === 1 || this.#isAtOnce) return 1;
     this.isWriting = true;
     return Math.min(1, share + this.#seconds / APPEAR);
   }
@@ -389,7 +473,7 @@ export class Cards {
    */
   #turned(was: number | undefined, isThere: boolean): number {
     const goal = Number(isThere);
-    const step = this.#isStill ? 1 : this.#seconds / TURN;
+    const step = this.#isAtOnce ? 1 : this.#seconds / TURN;
     const share = was === undefined ? goal : was + clamp(-step, goal - was, step);
     if (share !== goal) this.isWriting = true;
     return share;
@@ -425,6 +509,7 @@ export class Cards {
     const atX = (left - this.#camera.x) * scale + region.x + region.width / 2;
     const atY = (top - this.#camera.y) * scale + region.y + region.height / 2;
     const own = this.#pulled(atX, atY, w, h, nearness);
+    const drawn = this.#drawn;
     // By whole pixels: its letters would else tremble. Not with a layer for each card, as `will-change` gives:
     // the browser keeps it as big as the card is on its own, and a phone has no memory for a map of them.
     const [dx, dy] = ([0, 1] as const).map(
@@ -432,7 +517,8 @@ export class Cards {
     ) as [number, number];
     const [x, y] = [atX + dx, atY + dy];
 
-    const isOut = x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0;
+    const [sideX, sideY] = [MARGIN * innerWidth, MARGIN * innerHeight];
+    const isOut = x > innerWidth + sideX || y > innerHeight + sideY || x + w < -sideX || y + h < -sideY;
     node.seen = this.#turned(isOut ? undefined : node.seen, w > SMALLEST);
     const opacity = around.opacity * node.seen;
     if (opacity < 0.02 || isOut) {
@@ -450,15 +536,17 @@ export class Cards {
       this.isWriting = true;
     }
     view.isLit = true;
-    view.screen = [x, y, w, h];
-    Object.assign(view.element.style, {
-      width: `${this.#layout.width}px`,
-      height: `${paper}px`,
-      zIndex: String(node.depth * 4 + (node.unrolled || node.reach ? 2 : 0)),
-      transform: `translate(${x}px,${y}px) scale(${unit})`,
-      opacity: String(opacity),
-    });
+    const drawnUnit = (width * drawn.scale) / this.#layout.width;
+    view.place = [
+      (left - drawn.x) * drawn.scale + drawn.middle[0] + dx,
+      (top - drawn.y) * drawn.scale + drawn.middle[1] + dy,
+      width * drawn.scale,
+      paper * drawnUnit,
+    ];
+    const zIndex = node.depth * 4 + (node.unrolled || node.reach ? 2 : 0);
+    view.put(this.#layout.width, paper, drawnUnit, zIndex, opacity);
     view.element.classList.toggle('here', node === here);
+    view.element.classList.toggle('wide', w > WIDE * innerWidth);
     // One enters a card before one enters what is in it.
     view.setInert(!around.isNear);
     if (view.isCovered) {
@@ -515,14 +603,18 @@ export class Cards {
 
   #followMouse(seconds: number) {
     const hand = this.#hand;
+    const rest = this.#rest;
     const share = 1 - Math.exp(-seconds * 10);
+    rest.mouse += seconds;
     if (this.mouse) {
+      if (Math.hypot(hand.x - this.mouse[0], hand.y - this.mouse[1]) > 1) rest.mouse = 0;
       // It comes in where it is: it crosses nothing on its way there.
       const way = hand.force < 0.01 ? 1 : share;
       hand.x = mix(hand.x, this.mouse[0], way);
       hand.y = mix(hand.y, this.mouse[1], way);
     }
-    hand.force = mix(hand.force, this.mouse ? 1 : 0, share);
+    // Under a map that moves, the cards would all be drawn again for each image.
+    hand.force = mix(hand.force, this.mouse && rest.map > REST ? 1 : 0, share);
   }
 
   /**
@@ -607,7 +699,7 @@ export class Cards {
     view.setOpacity(view.sign, 1 - seen.tag);
     view.setOpacity(view.part('head', '.lead'), second);
     const least = node.row ? 32 : 70;
-    seen.picture = this.#turned(seen.picture, node.isPicture && view.screen[2] > least);
+    seen.picture = this.#turned(seen.picture, node.isPicture && view.place[2] * this.#stretch > least);
     view.setOpacity(view.body, around * Math.max(second, node.isText ? seen.picture : 0) * view.wordsShare);
     view.setOpacity(view.rows, around * Math.max(second, seen.picture) * view.coverShare);
     view.setOpacity(view.more, around * second);
@@ -624,7 +716,7 @@ export class Cards {
       if (this.#lines.firstChild) this.#lines.replaceChildren();
       return;
     }
-    const [X, Y, width] = view.screen;
+    const [X, Y, width] = view.place;
     const unit = width / this.#layout.width;
     const [left, top, w, h] = node.drawingArea!;
     const marks = this.#layout.onDrawing(node).flatMap(({ node: card, spot }) => {
@@ -632,7 +724,7 @@ export class Cards {
       if (!to?.isOn) return [];
       const px = X + (left + spot[0] * w) * unit;
       const py = Y + (top + spot[1] * h) * unit;
-      const [x, y, cw, ch] = to.screen;
+      const [x, y, cw, ch] = to.place;
       const [ex, ey] = [clamp(x + 6, px, x + cw - 6), clamp(y + 6, py, y + ch - 6)];
       return [`<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}"/><circle cx="${px}" cy="${py}" r="4"/>`];
     });
@@ -650,10 +742,11 @@ export class Cards {
   }
 
   /**
-   * While nothing moves, writes the cards nobody has seen yet, for a few milliseconds: first those one may enter from
-   * here and what is in them, then all the others.
+   * While nothing moves, and the mouse neither, writes the cards nobody has seen yet, for a few milliseconds: first
+   * those one may enter from here and what is in them, then all the others.
    */
   makeAhead(here: Node) {
+    if (Math.min(this.#rest.map, this.#rest.mouse) < IDLE) return;
     const start = performance.now();
     const isLate = () => performance.now() - start > 5;
     const near = this.#tree.wantedKids(here);

@@ -85,11 +85,22 @@ noscript {
 #map.held {
   cursor: grabbing;
 }
+/* All the cards, as one picture that the graphics card moves. */
+#sheet {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  /* What is further out is no part of the picture: a phone has little memory. */
+  overflow: clip;
+  overflow-clip-margin: 30vmax;
+}
 #lines {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
   pointer-events: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -104,22 +115,27 @@ noscript {
   background: var(--sheet);
   color: var(--text, var(--ink));
   box-shadow:
-    0 10px 24px #0000001f,
-    0 44px 110px #0000002e;
+    0 8px 20px #0000001f,
+    0 30px 64px #0000002b;
   contain: layout style;
   cursor: pointer;
   transition: box-shadow 0.2s;
 }
 /* On a phone, the card one touched last would stay so. */
 @media (hover: hover) {
-  .card:not(.here):hover {
+  .card:not(.here, .wide):hover {
     box-shadow:
-      0 10px 24px #0003,
-      0 60px 140px #00000059;
+      0 8px 20px #0003,
+      0 36px 76px #0000004d;
   }
 }
 .card.here {
   cursor: default;
+}
+/* A graphics card keeps the whole blur of a shadow: that of a card bigger than the screen would fill a phone. */
+.card.wide {
+  box-shadow: none;
+  transition: none;
 }
 /* The step of a drawing that the reader came to. */
 .card.at {

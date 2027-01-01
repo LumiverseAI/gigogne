@@ -83,6 +83,7 @@ export class Drawings {
       live.stop();
       host.replaceChildren();
       view.element.style.display = display;
+      view.written = '';
       this.#layout.inside(node);
       this.hasMoved = true;
       // Now that the cards have a place, the drawing has another size: it may put its links elsewhere.

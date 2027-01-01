@@ -143,6 +143,7 @@ class App {
     }
     if (isNew || !node.goal) this.#arrange();
     for (const around of this.#tree.pathTo(node)) this.#cards.prepare(around);
+    this.#cards.prepareInside(node);
     if (isWritten && location.hash !== hashOf(node)) this.#writeAddress(node, 'pushState');
 
     if (this.#step) this.#cards.viewOf(this.#step).element.classList.remove('at');
@@ -274,8 +275,9 @@ class App {
       this.#arrive(here);
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
-    const isMoving = this.#unroll(seconds) || this.#camera.isMoving || this.#settling > 0;
-    this.#cards.paint(this.#here, seconds, isMoving);
+    const isArranging = this.#unroll(seconds) || this.#settling > 0;
+    const isMoving = isArranging || this.#camera.isMoving;
+    this.#cards.paint(this.#here, seconds, isMoving, isArranging);
     this.#wakeDrawing();
     this.#paintBar();
     if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);
