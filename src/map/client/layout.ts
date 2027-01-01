@@ -217,8 +217,10 @@ export class Layout {
   #tall(node: Node, kids: Node[], hasBody: boolean) {
     let [left, top] = this.#underHead(node, 700);
     if (node.card.drawing) {
-      node.drawingArea = [left, top, 700, 380];
-      top += 380 + 30;
+      // Alone, it is what one came for: a finger needs room on it.
+      const tallness = kids.length ? 380 : 700;
+      node.drawingArea = [left, top, 700, tallness];
+      top += tallness + 30;
     }
     const { text } = node.card.body;
     node.isBodyLast ||= kids.length > 0 && (text.length > LONG_WORDS || (node.bodyHeight ?? 0) > 800);

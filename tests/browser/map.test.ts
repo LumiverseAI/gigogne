@@ -768,10 +768,10 @@ describe('a reader', { concurrency: 3 }, () => {
                   Number(getComputedStyle(lead.parentElement!).opacity),
                 box: lead.getBoundingClientRect(),
               }));
-              const isHalf = shown.some(({ share }) => share > 0.03 && share < 0.97);
-              const isTwice = shown.filter(({ share }) => share > 0.03).length > 1;
+              const isHalf = shown.some(({ share }) => share > 0 && share < 1);
+              const isTwice = shown.filter(({ share }) => share > 0).length > 1;
               const isOut = shown.some(
-                ({ share, box }) => share > 0.03 && (box.left < room.left - 1 || box.right > room.right + 1),
+                ({ share, box }) => share > 0 && (box.left < room.left - 1 || box.right > room.right + 1),
               );
               return isHalf || isTwice || isOut ? [{ title, isHalf, isTwice, isOut }] : [];
             }),

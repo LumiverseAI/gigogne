@@ -103,7 +103,10 @@ export class View {
   }
 
   setOpacity(element: HTMLElement | null, opacity: number) {
-    if (!element || Math.abs((this.#styles.get(element) ?? -1) - opacity) < 0.01) return;
+    if (!element) return;
+    const change = Math.abs((this.#styles.get(element) ?? -1) - opacity);
+    // The end of a change is always reached: what is nearly gone would else be a shadow that stays.
+    if (!change || (change < 0.01 && opacity > 0 && opacity < 1)) return;
     this.#styles.set(element, opacity);
     element.style.opacity = String(opacity);
   }
