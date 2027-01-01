@@ -82,6 +82,8 @@ asks:
 
 `![The rotor](rotor.png)`, from the folder of the page. A film too: `.mp4` or `.webm`. A picture of another site is refused, because that site would learn who reads.
 
+Alone on its line, it is what one sees of the card, from far as from near. The words are beside it.
+
 ## For one reader
 
 `for` is a filter: a reader who says who they are sees less. It is never a lock.

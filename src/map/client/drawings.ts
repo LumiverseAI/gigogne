@@ -108,12 +108,13 @@ export class Drawings {
 
   /** `then`: it is drawn. When it fails there is nothing, and the reader has the words. */
   #render(node: Node, host: HTMLElement, far: boolean, then?: (live: Live) => void): Live {
+    const { name, text = '', picture } = node.card.drawing!;
     const stop = new AbortController();
     let shows: { show(address?: string): void } | undefined;
     const fail = (error: unknown) => {
       console.error(`The drawing of "${node.card.title}" failed.`, error);
       stop.abort();
-      host.replaceChildren();
+      host.textContent = text;
     };
     const live: Live = {
       hasSteps: false,
@@ -126,17 +127,21 @@ export class Drawings {
         }
       },
     };
-    const finish = (result: Awaited<ReturnType<Render>>) => {
+    const finish = (result?: Awaited<ReturnType<Render>>) => {
       shows = result ?? undefined;
       live.hasSteps = !!shows;
       then?.(live);
     };
 
-    host.replaceChildren();
+    host.innerHTML = picture ?? '';
+    if (picture) {
+      finish();
+      return live;
+    }
     const card = { ...shapeOf(node), cards: node.shown.map(shapeOf) };
     try {
-      const { render } = this.#modules[node.card.drawing!.name]!;
-      const result = render(host, card, { far, still: far || this.#isStill, signal: stop.signal });
+      const { render } = this.#modules[name]!;
+      const result = render(host, card, { far, text, still: far || this.#isStill, signal: stop.signal });
       if (result instanceof Promise) result.then(finish, fail);
       else finish(result);
     } catch (error) {

@@ -383,6 +383,9 @@ noscript {
   padding: 0.5em 0.9em 0.5em 0;
   border-bottom: 2px solid var(--line);
 }
+.body table + * {
+  margin-top: 1em;
+}
 /* A name stays in one piece: a table that is then too wide puts its values under one another. */
 .body td code {
   overflow-wrap: break-word;
@@ -543,6 +546,15 @@ noscript {
 }
 .card .picture a {
   color: inherit;
+}
+/* A picture of the page: whole, in the middle of its place. */
+.picture > div > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  border-radius: 18px;
 }
 .picture canvas {
   display: block;

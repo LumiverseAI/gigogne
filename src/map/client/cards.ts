@@ -554,8 +554,10 @@ export class Cards {
   #paintDrawing(node: Node, view: View, size: number) {
     const isLive = this.#drawings.living === node;
     const { near = 0 } = view.seen;
+    // A card too small for a picture is only a title, until one comes near.
+    const shown = node.isPicture ? 1 : near;
     // Without a living drawing the picture stays, until the reader is inside one of its cards.
-    view.setOpacity(view.far, isLive ? 1 - smooth(0.5, 1, near) : 1 - smooth(1.6, 2.8, size));
+    view.setOpacity(view.far, shown * (isLive ? 1 - smooth(0.5, 1, near) : 1 - smooth(1.6, 2.8, size)));
     if (!isLive) return;
     view.setOpacity(view.near, smooth(0, 0.5, near));
     view.near.style.pointerEvents = view.isNear ? '' : 'none';

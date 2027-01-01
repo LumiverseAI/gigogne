@@ -12,6 +12,12 @@ import { checkFields, list } from './values.ts';
 import { fieldsOf, type Viewed, type Views } from './views.ts';
 import { labelOf } from './words.ts';
 
+interface Drawn {
+  drawing: NamedDrawing;
+  cards: Draft[];
+  text?: string | undefined;
+}
+
 export class Finisher {
   readonly #site: Site;
   readonly #language: string;
@@ -130,7 +136,7 @@ export class Finisher {
   }
 
   /** The drawing of its table, the one that its mark asks for, or that of its kind. */
-  #drawingOf(draft: Draft): { drawing: NamedDrawing; cards: Draft[] } | undefined {
+  #drawingOf(draft: Draft): Drawn | undefined {
     if (draft.table) return { drawing: draft.table.drawing, cards: draft.table.rows };
     const drawing = draft.draw ?? this.#names.drawingOf(draft.kind);
     if (!drawing) return;
@@ -141,15 +147,16 @@ export class Finisher {
         this.#report.warn(card.at, `the drawing "${drawing.name}" cannot show it: ${m}`),
       );
     }
-    return { drawing, cards: draft.cards };
+    return { drawing, cards: draft.cards, text: draft.drawn };
   }
 
-  #drawing({ drawing, cards }: { drawing: NamedDrawing; cards: Draft[] }, audience: string) {
+  #drawing({ drawing, cards, text }: Drawn, audience: string) {
     const open = cards.filter(card => this.#tree.isOpenTo(card, audience));
     const isCompany = this.#audiences.isCompany(audience);
     return {
       name: isCompany ? fullName(drawing) : this.#names.outside(drawing),
       cards: open.map(card => this.#tree.addressOf(card)),
+      ...(text && { text }),
     };
   }
 

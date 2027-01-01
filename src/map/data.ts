@@ -28,7 +28,8 @@ export interface PageCard {
   names?: string[];
   same?: string;
   brought?: { day: string; isOld: boolean };
-  drawing?: { name: string; cards: string[] };
+  /** `text`: the words that it draws. `picture`: it is no module, but this picture or this film. */
+  drawing?: { name: string; cards: string[]; text?: string; picture?: string };
   cards: PageCard[];
 }
 

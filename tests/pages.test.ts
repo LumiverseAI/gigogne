@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { markdownOf } from '../src/cards.ts';
 import { type Files, page, TestSite } from './site.ts';
 
 test('a page is a card, its first paragraph the summary, and each heading a card inside', async () => {
@@ -94,6 +95,27 @@ export default defineSite({ title: 'Rotor', language: 'fr' });`,
   );
 });
 
+test('a block with the name of a drawing is drawn, and its words are still read by an assistant', async () => {
+  const files = {
+    'docs/rotor.md': page(
+      '# The rotor\n\nIt turns.\n\n## Blades\n\n```dots\nsix blades\n```\n\nSteel.\n\n```sh\nturn\n```',
+    ),
+  };
+  const { card, errors } = await new TestSite(files).build();
+  assert.deepEqual(errors, []);
+  const blades = card('rotor#blades')!;
+  assert.deepEqual(blades.drawing, { name: 'dots', cards: [], text: 'six blades' });
+  assert.equal(blades.summary, 'Steel.');
+  assert.equal(blades.body, '```sh\nturn\n```');
+  assert.match(markdownOf(blades), /```dots\nsix blades\n```/);
+});
+
+test('a card has one drawing', async () => {
+  const two = '# The rotor\n\n```dots\nsix\n```\n\n```dots\nseven\n```';
+  const { errors } = await new TestSite({ 'docs/rotor.md': page(two) }).build();
+  assert.match(errors.join(), /rotor\.md:\d+: a section has one drawing/);
+});
+
 test('a picture and a file of docs/ go with the card, under a name that tells nothing', async () => {
   const site = new TestSite({
     'docs/rotor.md': page(
@@ -104,8 +126,8 @@ test('a picture and a file of docs/ go with the card, under a name that tells no
   });
   const { card, errors, seenBy } = await site.build();
   assert.deepEqual(errors, []);
-  assert.match(card('rotor')!.summary, /^!\[Side view\]\(files\/[0-9a-f]{12}\.svg\)$/);
-  assert.match(card('rotor')!.body, /^Read \[the manual\]\(files\/[0-9a-f]{12}\.pdf\)\.$/);
+  assert.match(card('rotor')!.summary, /^Read \[the manual\]\(files\/[0-9a-f]{12}\.pdf\)\.$/);
+  assert.match(card('rotor')!.body, /^!\[Side view\]\(files\/[0-9a-f]{12}\.svg\)$/);
   assert.ok(!seenBy('public').includes('manual.pdf'));
 });
 

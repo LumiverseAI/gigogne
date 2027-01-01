@@ -1,5 +1,5 @@
 // A text becomes a card: its first paragraph is the summary, and each heading makes a card inside.
-import type { Heading, Html, Link, Nodes, Paragraph, RootContent, Table, TableCell } from 'mdast';
+import type { Code, Heading, Html, Link, Nodes, Paragraph, RootContent, Table, TableCell } from 'mdast';
 import type { Fields } from '../index.ts';
 import { type Draft, newDraft } from './draft.ts';
 import {
@@ -87,7 +87,8 @@ class TextReader {
     const words = this.wordsOf(node, startOf(node), endOf(node));
     if (!words) return;
     const card = this.current;
-    if (node.type === 'paragraph' && !card.summary && !card.body) card.summary = words;
+    const isFirst = !card.summary && (!card.body || isPictureAlone(parseMarkdown(card.body).children));
+    if (node.type === 'paragraph' && isFirst && !isPictureAlone([node])) card.summary = words;
     else card.body += (card.body && '\n\n') + words;
   }
 
@@ -166,6 +167,20 @@ class PageText extends TextReader {
     if (node.type === 'heading') this.#heading(node, mark);
     else if (mark) this.#marked(node, mark);
     else this.words(node);
+  }
+
+  /** A block with the name of a drawing is drawn, and its words are what the drawing reads. */
+  protected override words(node: RootContent) {
+    const drawing = node.type === 'code' && node.lang && this.#names.find(node.lang, 'drawing');
+    const card = this.current;
+    if (!drawing || typeof drawing === 'string') return super.words(node);
+    if (card.draw || card.table) {
+      this.report.error(this.#at(node), 'a section has one drawing: give this one a heading');
+      return super.words(node);
+    }
+    this.wordsOf(node, startOf(node), endOf(node));
+    card.draw = drawing;
+    card.drawn = (node as Code).value;
   }
 
   #comment(comment: string, node: Html) {
@@ -403,6 +418,9 @@ class PageText extends TextReader {
   }
 }
 
+/** A picture that has its line for itself: the card is seen by it, and not read. */
+const isPictureAlone = (nodes: RootContent[]) =>
+  nodes.length === 1 && nodes[0]!.type === 'paragraph' && onlyChild(nodes[0]!)?.type === 'image';
 const onlyChild = (node: Paragraph | TableCell) =>
   node.children.length === 1 ? node.children[0] : undefined;
 function onlyLink(node: RootContent): Link | undefined {

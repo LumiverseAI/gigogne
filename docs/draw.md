@@ -32,6 +32,18 @@ A table becomes a picture, and each row is a card. The words are always there, f
 
 This one is [forty lines of an example](https://github.com/LumiverseAI/gigogne/blob/main/examples/coffee/extensions/dial.browser.ts). Move the needle.
 
+## From a block of words
+
+A block with the name of a drawing is drawn, and the drawing reads its words. Another program shows them as they are.
+
+````md
+## It comes back
+
+```scheme
+box fallen > square Stop > box at its place
+```
+````
+
 <!-- @plain for=developer -->
 ## Write a drawing
 
@@ -48,6 +60,8 @@ export const render: Render = (host, card) => {
   }
 };
 ```
+
+The words of its block are in `text`, which comes third: `(host, card, { text })`.
 
 A link says where a card is on the picture. Gigogne reads the place of each link, and lays the card there. This is all there is to learn.
 

@@ -184,6 +184,8 @@ export type Render<F extends Fields = Fields> = (
      * something else come when they zoom. What is left out is what one touches: a button, a slider.
      */
     far: boolean;
+    /** The block of the page that holds this drawing, without its fences. Empty when a mark or a kind asks for it. */
+    text: string;
     /** Nothing may move: it is seen from far, it is printed, or the reader asks for it. */
     still: boolean;
     /** Tells when the drawing goes away. */

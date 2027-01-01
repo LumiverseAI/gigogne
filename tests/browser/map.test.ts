@@ -93,17 +93,28 @@ const TOLD = `# Told
 ## Move the needle yourself
 
 Drag the needle, or turn it by its round handle: the pressure in the cup changes at once, the one in the boiler does not. Then let it go.`;
+const SHOT = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
+  'base64',
+);
+const pictures = (name: string, length: number) =>
+  `# ${name}s\n\n${Array.from({ length }, (_, i) => `## ${name} ${i}\n\n![A rotor](shot.png)`).join('\n\n')}`;
 const ARROW = `export const render = (host, card) => {
   const link = host.appendChild(document.createElement('a'));
   link.href = '#' + card.cards[0].address;
   link.style.cssText = 'position:absolute; left:20%; top:20%; width:50%; height:50%';
 };`;
+const WITH_ARROW = `import { defineExtension, defineSite } from 'gigogne';
+const arrow = defineExtension({ drawings: { arrow: { file: new URL('./arrow.browser.js', import.meta.url) } } });
+export default defineSite({ title: 'Rotor works', extensions: { arrow } });`;
 let browser: Browser;
 let site: string;
 /** With one card on its first page. */
 let alone: string;
 /** With more kinds of readers than a bar has room for. */
 let crowd: string;
+/** With a picture on each card. */
+let album: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -145,6 +156,15 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
   });
   await writeSite(many.folder, await build(many.folder));
   crowd = pathToFileURL(`${many.folder}/out/public/index.html`).href;
+  const pictured = new TestSite({
+    'gigogne.config.ts': WITH_ARROW,
+    'arrow.browser.js': ARROW,
+    'docs/posters.md': page(pictures('Poster', 3)),
+    'docs/stamps.md': page(pictures('Stamp', 9), 'access: public\ndraw: arrow/arrow'),
+  });
+  writeFileSync(`${pictured.folder}/docs/shot.png`, SHOT);
+  await writeSite(pictured.folder, await build(pictured.folder));
+  album = pathToFileURL(`${pictured.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -564,6 +584,23 @@ describe('a reader', { concurrency: 3 }, () => {
     },
     { at: '#/odd#signs' },
   );
+
+  for (const [name, isSeen] of [
+    ['Poster', true],
+    ['Stamp', false],
+  ] as const)
+    read(
+      `the picture of a card is ${isSeen ? 'seen from far' : 'not painted under the title of a card that is too small'}`,
+      async page => {
+        await page.goto(`${album}#/${name.toLowerCase()}s`);
+        await calm(page);
+        const seen = await page
+          .locator('.card', { has: page.locator('.cover h2', { hasText: `${name} 2` }) })
+          .locator('.far')
+          .evaluateAll(all => all.map(far => getComputedStyle(far).opacity));
+        assert.deepEqual(seen, [isSeen ? '1' : '0']);
+      },
+    );
 
   read(
     'a long text stays on its paper',

@@ -11,8 +11,8 @@ const END = 50;
 /** So many cards are easier to read one under the other, each with its title beside it. */
 const MANY = { tall: 6, wide: 9 };
 /** On a phone, the least width of a card whose title is read from its parent, and an easy one. */
-const LEAST_WIDE = 200;
-const EASY_WIDE = 300;
+const LEAST_WIDE = 260;
+const EASY_WIDE = 328;
 /** Words so long that a card gives them more room than its cards: a screen of them. */
 const LONG_WORDS = 700;
 

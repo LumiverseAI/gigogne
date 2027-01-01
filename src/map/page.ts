@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as bundle } from 'esbuild';
+import type { RootContent } from 'mdast';
+import { endOf, parseMarkdown, startOf } from '../build/markdown.ts';
 import { moduleFile } from '../build/module-file.ts';
 import { everyCard, type Release, type ReleaseCard } from '../release.ts';
 import type { PageCard, PageData } from './data.ts';
@@ -142,15 +144,17 @@ function tellWhereSaid(root: PageCard): PageCard {
 }
 
 function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCard {
-  const { address, label, title, state, look, names, same, drawing } = card;
-  const drawn = isDrawn || !!drawing;
+  const { address, label, title, state, look, names, same } = card;
+  const { body, picture } = card.drawing ? { body: card.body } : withoutPicture(card.body);
+  const drawing = picture ? { name: '', cards: [], picture } : card.drawing;
+  const drawn = isDrawn || !!card.drawing;
   return {
     address,
     kind: card.kind.split('/').at(-1)!,
     label,
     title,
     summary: { html: lineHtml(card.summary), text: textOf(card.summary) },
-    body: { html: bodyHtml(card, language), text: textOf(card.body) },
+    body: { html: bodyHtml({ ...card, body }, language), text: textOf(body) },
     ...(drawn && { markdown: { summary: card.summary, body: card.body } }),
     fields: fieldValues(card),
     state,
@@ -162,6 +166,17 @@ function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCa
     ...(card.brought && { brought: { day: dayIn(language, card.brought.at), isOld: !!card.brought.old } }),
     cards: card.cards.map(inside => pageCard(inside, drawn, language)),
   };
+}
+
+/** A picture that has a line for itself is what one sees of the card, from far as from near: the first one. */
+function withoutPicture(body: string): { body: string; picture?: string } {
+  if (!body.includes('![')) return { body };
+  const isAlone = (node: RootContent) =>
+    node.type === 'paragraph' && node.children.length === 1 && node.children[0]!.type === 'image';
+  const found = parseMarkdown(body).children.find(isAlone);
+  const picture = found && blockHtml(body.slice(startOf(found), endOf(found))).replace(/^<p>|<\/p>$/g, '');
+  if (!picture?.startsWith('<')) return { body };
+  return { body: (body.slice(0, startOf(found!)) + body.slice(endOf(found!))).trim(), picture };
 }
 
 /** "2026-12-31T16:39:18Z" is "December 31, 2026", in the words of the reader. */

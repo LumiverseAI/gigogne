@@ -37,6 +37,8 @@ export interface Draft {
   isPart: boolean;
   /** The drawing its mark or its head asks for. */
   draw?: NamedDrawing | undefined;
+  /** The block of its words that asked for it, without its fences. */
+  drawn?: string;
   /** A table that is drawn: its rows are cards. */
   table?: { drawing: NamedDrawing; id: string; rows: Draft[] };
   /** It is a row: its fields are the columns of its drawing. */
