@@ -110,6 +110,29 @@ test('a block with the name of a drawing is drawn, and its words are still read 
   assert.match(markdownOf(blades), /```dots\nsix blades\n```/);
 });
 
+test('the sentence of a card may come after its picture, and after nothing else', async () => {
+  const picture = '![The rotor](rotor.png)';
+  const { card } = await new TestSite({
+    'docs/rotor.png': 'a picture',
+    'docs/rotor.md': page(
+      `# The rotor\n\n## Seen\n\n${picture}\n\nIt turns.\n\n## Listed\n\n${picture}\n\n- One\n\nIt turns.\n\n## Twice\n\n${picture}\n\n${picture}\n\nIt turns.`,
+    ),
+  }).build();
+  assert.deepEqual(
+    ['seen', 'listed', 'twice'].map(id => card(`rotor#${id}`)!.summary),
+    ['It turns.', '', ''],
+  );
+});
+
+test('a long page that begins with a list is read as fast as another', async () => {
+  const steps = Array.from({ length: 500 }, (_, i) => `- step ${i}\n\n\`\`\`sh\nturn ${i}\n\`\`\``);
+  const site = new TestSite({ 'docs/rotor.md': page(`# The rotor\n\n${steps.join('\n\n')}`) });
+  const began = performance.now();
+  const { card } = await site.build();
+  assert.ok(performance.now() - began < 5_000, 'it takes far too long');
+  assert.match(card('rotor')!.body, /turn 499/);
+});
+
 test('a card has one drawing', async () => {
   const two = '# The rotor\n\n```dots\nsix\n```\n\n```dots\nseven\n```';
   const { errors } = await new TestSite({ 'docs/rotor.md': page(two) }).build();
