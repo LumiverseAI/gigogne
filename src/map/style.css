@@ -485,6 +485,10 @@ noscript {
   border-color: var(--ink);
   color: var(--sheet);
 }
+/* A point of a list with blank lines in it. */
+.body li > p:last-child {
+  margin-bottom: 0;
+}
 .body pre.folded {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

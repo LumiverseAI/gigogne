@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { blockHtml } from '../src/map/html.ts';
+import { blockHtml, textOf } from '../src/map/html.ts';
 import { makePage } from '../src/map/page.ts';
 import { type Files, page, TestSite } from './site.ts';
 
@@ -24,6 +24,15 @@ test('Markdown becomes the tags of the map', () => {
   assert.equal(blockHtml('3. Cut\n4. Weld'), '<ol start="3"><li>Cut</li><li>Weld</li></ol>');
   assert.equal(blockHtml('| a |\n|---|\n| 1 |'), '<table><tr><th>a</th></tr><tr><td>1</td></tr></table>');
   assert.equal(blockHtml('[Blade](#rotor#blade)'), '<p><a href="#/rotor#blade">Blade</a></p>');
+});
+
+test('two blocks are two: on the map, and for a search', () => {
+  assert.equal(
+    blockHtml('- Cut the blade.\n\n  Then weld it.\n- Turn'),
+    '<ul><li><p>Cut the blade.</p><p>Then weld it.</p></li><li>Turn</li></ul>',
+  );
+  const all = '# a\n\nb *c*d\n\n- e\n\n  f\n- g\n\n> h\n\n| i | j |\n|---|---|\n| k | l |';
+  assert.equal(textOf(all), 'a b cd e f g h i j k l');
 });
 
 test('a film shows its picture before it plays', () => {
