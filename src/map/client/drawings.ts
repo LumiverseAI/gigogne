@@ -112,6 +112,8 @@ export class Drawings {
     const { name, text = '', picture } = node.card.drawing!;
     const stop = new AbortController();
     let shows: { show(address?: string): void } | undefined;
+    /** The step that the reader came to before the drawing was done. */
+    let waiting: { address: string | undefined } | undefined;
     const fail = (error: unknown) => {
       console.error(`The drawing of "${node.card.title}" failed.`, error);
       stop.abort();
@@ -121,6 +123,7 @@ export class Drawings {
       hasSteps: false,
       stop: () => stop.abort(),
       show(address) {
+        if (!shows) waiting = { address };
         try {
           shows?.show(address);
         } catch (error) {
@@ -131,6 +134,7 @@ export class Drawings {
     const finish = (result?: Awaited<ReturnType<Render>>) => {
       shows = result ?? undefined;
       live.hasSteps = !!shows;
+      if (waiting && !stop.signal.aborted) live.show(waiting.address);
       then?.(live);
     };
 

@@ -735,6 +735,18 @@ describe('a reader', { concurrency: 3 }, () => {
     assert.ok(await page.locator('.cover h2', { hasText: 'Costs' }).isVisible());
   });
 
+  read('a drawing that takes its time, made again for the night, is still at the same step', async page => {
+    const says = (words: string) => page.locator('.near', { hasText: words }).waitFor({ state: 'attached' });
+    await page.goto(`${heavy}#/turn`);
+    await says('By day');
+    await page.evaluate(() => {
+      location.hash = '#/turn#then';
+    });
+    await says('By day, at turn#then');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await says('By night, at turn#then');
+  });
+
   read('outside the company too, one sees when the cards of a source were read', async page => {
     await page.goto(`${heavy}#/faults#all`);
     await calm(page);
