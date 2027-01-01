@@ -32,6 +32,7 @@ const PAPERS = [
 ];
 const SAFE = [...PICTURES.filter(end => end !== '.svg'), ...PAPERS];
 export const isPicture = (file: string): boolean => PICTURES.includes(extname(file).toLowerCase());
+export const isFilm = (file: string): boolean => /\.(mp4|webm)$/i.test(file);
 
 /** The address of a stored file, as it stands in the text of a card. */
 const FILE = /files\/[0-9a-f]{12}(\.\w+)?/g;

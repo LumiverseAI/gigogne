@@ -26,6 +26,18 @@ test('Markdown becomes the tags of the map', () => {
   assert.equal(blockHtml('[Blade](#rotor#blade)'), '<p><a href="#/rotor#blade">Blade</a></p>');
 });
 
+test('a film shows its picture before it plays', () => {
+  const [film, still] = ['files/0123456789ab.mp4', 'files/ba9876543210.webp'];
+  assert.match(
+    blockHtml(`![Turn](${film} "${still}")`),
+    new RegExp(`<video src="${film}" poster="${still}" preload="none"`),
+  );
+  assert.match(
+    blockHtml(`![Turn](${film} "https://spy.example/p.webp")`),
+    /<video src="[^"]*" preload="metadata" aria-label="Turn"/,
+  );
+});
+
 test('no HTML goes through, and no picture of a stranger is asked for', () => {
   const nasty = [
     '<script>alert(1)</script>',

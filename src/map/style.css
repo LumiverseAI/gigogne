@@ -556,6 +556,10 @@ noscript {
   margin: auto;
   border-radius: 18px;
 }
+/* The map moves under the finger on a film too. */
+.picture video:not([controls]) {
+  pointer-events: none;
+}
 .picture canvas {
   display: block;
 }

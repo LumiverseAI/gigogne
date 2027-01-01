@@ -93,6 +93,11 @@ const TOLD = `# Told
 ## Move the needle yourself
 
 Drag the needle, or turn it by its round handle: the pressure in the cup changes at once, the one in the boiler does not. Then let it go.`;
+/** Two red pictures, half a second each. */
+const FILM = Buffer.from(
+  'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAHcEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHGTbuMU6uEElTDZ1OsggETTbuMU6uEHFO7a1OsggHG7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmoCrXsYMPQkBNgIRMYXZmV0GETGF2ZkSJiECPQAAAAAAAFlSua8iuAQAAAAAAAD/XgQFzxYgAAAAAAAAAAZyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhB3NZQDgkLCBELqBEJqBAlWwhFW5gQESVMNn0HNzzWPAi2PFiAAAAAAAAAABZ8iYRaOHRU5DT0RFUkSHi0xhdmMgbGlidnB4Z8ihRaOIRFVSQVRJT05Eh5MwMDowMDowMS4wMDAwMDAwMDAAH0O2ddnngQCjvYEAAIDwAgCdASoQABAAAEcIhYWIhYSIAgICdaoD+AP6Ag1NGAD+/W7z/+OZNzDE/45t//FhPA4oyP/xUQCjlYEB9ACxAQABEBAAGAAYWC/0AAgAABxTu2uRu4+zgQC3iveBAfGCAWjwgQM=',
+  'base64',
+);
 const SHOT = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
   'base64',
@@ -115,6 +120,8 @@ let alone: string;
 let crowd: string;
 /** With a picture on each card. */
 let album: string;
+/** With a film on a card. */
+let cinema: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -165,6 +172,15 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
   writeFileSync(`${pictured.folder}/docs/shot.png`, SHOT);
   await writeSite(pictured.folder, await build(pictured.folder));
   album = pathToFileURL(`${pictured.folder}/out/public/index.html`).href;
+  const filmed = new TestSite({
+    'docs/index.md': page(
+      '# Films\n\n## Turn\n\nIt turns.\n\n![It turns](turn.webm)\n\n## Stop\n\nIt stops.',
+    ),
+  });
+  writeFileSync(`${filmed.folder}/docs/turn.webm`, FILM);
+  writeFileSync(`${filmed.folder}/docs/turn.png`, SHOT);
+  await writeSite(filmed.folder, await build(filmed.folder));
+  cinema = pathToFileURL(`${filmed.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -953,3 +969,38 @@ describe('a reader', { concurrency: 3 }, () => {
       { ...PHONE, viewport: { width, height } },
     );
 });
+
+/** The films that play now. */
+const playing = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll('video')].filter(film => !film.paused).length);
+
+read('a film plays where the reader is, and a click stops it', async page => {
+  await page.goto(cinema);
+  await calm(page);
+  assert.equal(await playing(page), 0);
+  assert.match((await page.locator('.far video').first().getAttribute('poster')) ?? '', /^files\/\w+\.png$/);
+  await page.goto(`${cinema}#/#turn`);
+  await calm(page);
+  assert.equal(await playing(page), 1);
+  const film = page.locator('.near video');
+  const box = (await film.boundingBox())!;
+  const middle: [number, number] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(...middle);
+  assert.equal(await playing(page), 0);
+  await page.mouse.click(...middle);
+  assert.equal(await playing(page), 1);
+  await page.goto(`${cinema}#/#stop`);
+  await calm(page);
+  assert.equal(await playing(page), 0);
+});
+
+read(
+  'a reader who wants nothing to move starts the film',
+  async page => {
+    await page.goto(`${cinema}#/#turn`);
+    await calm(page);
+    assert.equal(await playing(page), 0);
+    assert.ok(await page.locator('.near video').evaluate(film => (film as HTMLVideoElement).controls));
+  },
+  { reducedMotion: 'reduce' },
+);

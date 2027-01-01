@@ -135,7 +135,8 @@ export class Drawings {
 
     host.innerHTML = picture ?? '';
     if (picture) {
-      finish();
+      const film = host.querySelector('video');
+      if (film) this.#play(film, far);
       return live;
     }
     const card = { ...shapeOf(node), cards: node.shown.map(shapeOf) };
@@ -148,6 +149,35 @@ export class Drawings {
       fail(error);
     }
     return live;
+  }
+
+  /**
+   * From far a film is its picture. It plays where the reader is, without sound and again and again, as a gesture that
+   * one watches; a reader who asked for stillness starts it.
+   */
+  #play(film: HTMLVideoElement, far: boolean) {
+    film.controls = !far && this.#isStill;
+    film.loop = film.muted = true;
+    film.autoplay = !far && !this.#isStill;
+  }
+
+  /** An extension may draw with a film too: that one is its own. */
+  get #film(): HTMLVideoElement | null {
+    if (!this.#living?.node.card.drawing!.picture) return null;
+    return this.#living.view.near.querySelector('video');
+  }
+
+  /** Nobody is in its card any more: it starts again when somebody comes back. */
+  leaveFilm() {
+    if (this.#film) this.stop();
+  }
+
+  /** A click on the film stops it, and another lets it go on. */
+  pause() {
+    const film = this.#film;
+    if (!film || film.controls) return;
+    if (film.paused) void film.play();
+    else film.pause();
   }
 
   /** A link to a card says where that card is on the drawing. */

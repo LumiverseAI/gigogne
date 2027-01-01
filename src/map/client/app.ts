@@ -190,6 +190,7 @@ class App {
     }
     const node = this.#cards.nodeOf(target);
     const isInDrawing = node === this.#here && target.closest('.near');
+    if (isInDrawing) this.#drawings.pause();
     if (node && !isInDrawing && (node !== this.#here || this.#step)) this.#go(node);
   }
 
@@ -318,6 +319,7 @@ class App {
   #wakeDrawing() {
     let node: Node | null = this.#here;
     while (node && !node.card.drawing) node = node.up;
+    if (!node) this.#drawings.leaveFilm();
     if (!node || node === this.#drawings.living || !node.drawingArea) return;
     const view = this.#cards.viewOf(node);
     if (!view.isOn || view.nearness <= 0.3) return;

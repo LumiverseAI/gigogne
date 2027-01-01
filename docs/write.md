@@ -84,6 +84,8 @@ asks:
 
 Alone on its line, it is what one sees of the card, from far as from near. The words are beside it.
 
+A film plays when one enters its card, without sound, and starts again. From far it is a picture: `turn.webp` beside `turn.mp4`, or else its beginning.
+
 ## For one reader
 
 `for` is a filter: a reader who says who they are sees less. It is never a lock.

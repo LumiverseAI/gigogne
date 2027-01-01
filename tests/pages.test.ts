@@ -131,6 +131,25 @@ test('a picture and a file of docs/ go with the card, under a name that tells no
   assert.ok(!seenBy('public').includes('manual.pdf'));
 });
 
+test('a film goes with the picture beside it that has its name', async () => {
+  const site = new TestSite({
+    'docs/rotor.md': page(
+      '# The rotor\n\n## It turns\n\n![It turns](turn.mp4)\n\n## It stops\n\n![It stops](stop.mp4)',
+    ),
+    'docs/turn.mp4': 'turn',
+    'docs/turn.webp': 'its last picture',
+    'docs/stop.mp4': 'stop',
+  });
+  const { card, errors } = await site.build();
+  assert.deepEqual(errors, []);
+  const file = 'files/[0-9a-f]{12}';
+  assert.match(
+    card('rotor#it-turns')!.body,
+    new RegExp(`^!\\[It turns\\]\\(${file}\\.mp4 "${file}\\.webp"\\)$`),
+  );
+  assert.match(card('rotor#it-stops')!.body, new RegExp(`^!\\[It stops\\]\\(${file}\\.mp4\\)$`));
+});
+
 test('a promise takes its state from the results that prove it, and its reader sees which', async () => {
   const site = new TestSite({
     'docs/promises.md': page(`# Promises

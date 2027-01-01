@@ -1,7 +1,7 @@
 // Markdown to what a browser shows. Only the tags written here can come out: no HTML goes through.
 import type { Code, Nodes, Table } from 'mdast';
 import { parseMarkdown, plainText } from '../build/markdown.ts';
-import { isPicture, isStoredFile } from '../build/store.ts';
+import { isFilm, isPicture, isStoredFile } from '../build/store.ts';
 import { isSafeUrl } from '../build/values.ts';
 import { coloredCode, labelOfLanguage, languageOf } from './colored.ts';
 import { escapeHtml } from './escape.ts';
@@ -50,7 +50,7 @@ function html(node: Nodes): string {
     case 'link':
       return isSafeUrl(node.url) ? `<a ${linkAttributes(node.url)}>${inside(node)}</a>` : inside(node);
     case 'image':
-      return pictureHtml(node.url, node.alt ?? '');
+      return pictureHtml(node.url, node.alt ?? '', node.title ?? '');
     case 'blockquote':
       return `<blockquote>${inside(node)}</blockquote>`;
     case 'table':
@@ -101,10 +101,13 @@ function eitherHtml(codes: Code[]): string {
   return `<div class="either"><p>${buttons.join('')}</p>${pieces.join('')}</div>`;
 }
 
-function pictureHtml(url: string, words: string): string {
+/** `still`: what one sees of a film before it plays. */
+function pictureHtml(url: string, words: string, still: string): string {
   if (!isStoredFile(url) || !isPicture(url)) return escapeHtml(words);
-  if (/\.(mp4|webm)$/.test(url))
-    return `<video src="${url}" aria-label="${escapeHtml(words)}" controls></video>`;
+  if (isFilm(url)) {
+    const before = isStoredFile(still) ? `poster="${still}" preload="none"` : 'preload="metadata"';
+    return `<video src="${url}" ${before} aria-label="${escapeHtml(words)}" controls playsinline></video>`;
+  }
   return `<img src="${url}" alt="${escapeHtml(words)}">`;
 }
 
