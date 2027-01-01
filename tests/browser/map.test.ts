@@ -522,7 +522,8 @@ describe('a reader', { concurrency: 3 }, () => {
       while (map.dataset.here !== 'machine') await new Promise(requestAnimationFrame);
       const inside = [...document.querySelectorAll<HTMLElement>('.card')].filter(card => {
         const { width, left, top } = card.getBoundingClientRect();
-        return width > 90 && width < innerWidth / 2 && left >= 0 && left < innerWidth && top >= 0;
+        const isSeen = left >= 0 && left < innerWidth && top >= 0 && top < innerHeight;
+        return isSeen && width > 90 && width < innerWidth / 2;
       });
       return inside.length ? inside.filter(card => !card.querySelector('.cover h2')).length : -1;
     });
@@ -821,14 +822,20 @@ describe('a reader', { concurrency: 3 }, () => {
     async page => {
       const scale = () =>
         page.locator('.card.here').evaluate(card => new DOMMatrix(getComputedStyle(card).transform).a);
+      // Each gesture at once: on a slow machine, a pause between two turns would make two gestures of one.
+      const wheel = (turns: number) =>
+        page.evaluate(count => {
+          const at = { clientX: 640, clientY: 400, deltaY: 240, bubbles: true, cancelable: true };
+          const card = document.elementFromPoint(at.clientX, at.clientY)!;
+          for (let i = 0; i < count; ++i) card.dispatchEvent(new WheelEvent('wheel', at));
+        }, turns);
       const before = await scale();
-      await page.mouse.move(640, 400);
-      for (let i = 0; i < 60; ++i) await page.mouse.wheel(0, 240);
+      await wheel(60);
       await calm(page);
       assert.equal(await here(page), 'long');
       assert.equal(await scale(), before);
       await page.waitForTimeout(300);
-      for (let i = 0; i < 12; ++i) await page.mouse.wheel(0, 240);
+      await wheel(12);
       await calm(page);
       assert.equal(await here(page), '');
     },
