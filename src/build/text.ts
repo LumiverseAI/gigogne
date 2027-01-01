@@ -46,6 +46,8 @@ class TextReader {
   protected current: Draft;
   /** The headings around it. */
   readonly #open: { depth: number; card: Draft }[];
+  /** The cards whose text is one picture, for now: their sentence may still come. */
+  readonly #pictured = new Set<Draft>();
 
   constructor(text: string, into: Draft, report: Report) {
     this.text = text;
@@ -87,9 +89,15 @@ class TextReader {
     const words = this.wordsOf(node, startOf(node), endOf(node));
     if (!words) return;
     const card = this.current;
-    const isFirst = !card.summary && (!card.body || isPictureAlone(parseMarkdown(card.body).children));
-    if (node.type === 'paragraph' && isFirst && !isPictureAlone([node])) card.summary = words;
-    else card.body += (card.body && '\n\n') + words;
+    const isPicture = isPictureAlone([node]);
+    const isFirst = !card.summary && (!card.body || this.#pictured.has(card));
+    if (node.type === 'paragraph' && isFirst && !isPicture) {
+      card.summary = words;
+      return;
+    }
+    if (isPicture && !card.body) this.#pictured.add(card);
+    else this.#pictured.delete(card);
+    card.body += (card.body && '\n\n') + words;
   }
 
   /** The words as they were typed, without what no Markdown shows. HTML is shown as it was typed. */

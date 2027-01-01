@@ -133,7 +133,7 @@ export class Layout {
     for (const kid of node.kids) kid.box = kid.row = undefined;
 
     if (this.isTall) this.#tall(node, kids, hasBody);
-    else if (node === this.#tree.root) {
+    else if (node === this.#tree.root && !node.card.drawing) {
       node.headWidth = 500;
       if (hasBody) node.bodyArea = this.#underHead(node, 500);
       this.#cards(kids, [620, 30, 940, 940], 0.42);

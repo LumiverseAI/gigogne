@@ -122,6 +122,8 @@ let crowd: string;
 let album: string;
 /** With a film on a card. */
 let cinema: string;
+/** Its first page is a drawing. */
+let planned: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -181,6 +183,13 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
   writeFileSync(`${filmed.folder}/docs/turn.png`, SHOT);
   await writeSite(filmed.folder, await build(filmed.folder));
   cinema = pathToFileURL(`${filmed.folder}/out/public/index.html`).href;
+  const drawn = new TestSite({
+    'docs/index.md': page(
+      '# The plan\n\nAll of it.\n\n<!-- @lanes #steps -->\n| step | who | when |\n| --- | --- | --- |\n| Cut | saw | 1 |\n| Weld | arm | 2 |\n\n## Costs\n\nFew.',
+    ),
+  });
+  await writeSite(drawn.folder, await build(drawn.folder));
+  planned = pathToFileURL(`${drawn.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -686,6 +695,16 @@ describe('a reader', { concurrency: 3 }, () => {
     { at: '#/odd' },
   );
 
+  read('a drawing may be the first page', async page => {
+    await page.goto(planned);
+    await calm(page);
+    const links = page.locator('.near a[href^="##steps"]');
+    const boxes = await links.evaluateAll(all => all.map(link => link.getBoundingClientRect().toJSON()));
+    assert.equal(boxes.length, 2);
+    for (const { width, height } of boxes) assert.ok(width > 20 && height > 8, `${width} x ${height}`);
+    assert.ok(await page.locator('.cover h2', { hasText: 'Costs' }).isVisible());
+  });
+
   read(
     'a card whose address has odd signs is laid on its drawing',
     async page => {
@@ -1084,6 +1103,8 @@ read('a film plays where the reader is, and a click stops it', async page => {
   assert.match((await page.locator('.far video').first().getAttribute('poster')) ?? '', /^files\/\w+\.png$/);
   await page.goto(`${cinema}#/#turn`);
   await calm(page);
+  // It starts once it is read, which may be after the map is calm.
+  await page.waitForFunction(() => [...document.querySelectorAll('video')].some(film => !film.paused));
   assert.equal(await playing(page), 1);
   const film = page.locator('.near video');
   const box = (await film.boundingBox())!;

@@ -103,7 +103,7 @@ export class Sources {
           mark.at,
           `${name} brings ${now} cards, and brought ${before}: those of ${day} are shown, ${advice}`,
         );
-        return { ...last, cards: closeWhatIsGone(last.cards, answer.cards), old: true };
+        return { ...last, cards: closeWhatIsGone(last.cards, answer.cards, this.#audiences), old: true };
       }
       this.#store.keepAnswer(file, answer);
       return answer;
@@ -172,20 +172,39 @@ const isInProject = (path: string) => !/^[\\/]|^\w:|(^|[\\/])\./.test(path);
 const inside = (cards: unknown): Card[] => (Array.isArray(cards) ? cards : []);
 const count = (cards: unknown): number => inside(cards).reduce((n, card) => n + 1 + count(card?.cards), 0);
 
-/** The cards of last time. One that the new answer closes, or no longer has, stays inside the company. */
-function closeWhatIsGone(before: Card[], now: Card[]): Card[] {
+/**
+ * The cards of last time, for those who may see them both times: the words are those of last time, and the new answer
+ * may have closed some of them. A card that it no longer has stays inside the company.
+ */
+function closeWhatIsGone(before: Card[], now: Card[], audiences: Audiences): Card[] {
   const accessNow = new Map<string, Card['access']>();
   const note = (card: Card) => {
     accessNow.set(String(card?.id), card?.access);
     inside(card?.cards).forEach(note);
   };
   now.forEach(note);
+  const readersOf = (access: Card['access']) => audiences.meantBy(namesIn(access, audiences));
+  const accessBothTimes = (card: Card): Card['access'] => {
+    const next = accessNow.get(String(card?.id));
+    const [readers, nextReaders] = [readersOf(card?.access), readersOf(next)];
+    if (nextReaders.isSubsetOf(readers)) return next;
+    return readers.isSubsetOf(nextReaders) ? card?.access : [];
+  };
   const close = (card: Card): Card => ({
     ...card,
-    access: accessNow.has(String(card?.id)) ? accessNow.get(String(card?.id)) : 'internal',
+    access: accessBothTimes(card),
     cards: inside(card?.cards).map(close),
   });
   return before.map(close);
+}
+
+/** A group that the site does not know is not counted: when no other is left, nobody sees the card. */
+function namesIn(access: Card['access'], audiences: Audiences): string[] {
+  if (access == null) return [];
+  const known = list(access)
+    .map(String)
+    .filter(who => audiences.knows(who));
+  return known.length ? known : [NOBODY];
 }
 
 /** Checks the cards of one answer. What is wrong in one is left out, and the rest of the card stays. */
@@ -248,16 +267,15 @@ class SourceCards {
     into.cards.push(draft);
   }
 
-  /** A group that the site does not know is not counted: when no other is left, nobody sees the card. */
   #access(card: Card, warn: (message: string) => void): string[] {
-    if (card.access == null) return [];
-    const written = list(card.access).map(String);
-    const known = written.filter(who => this.#audiences.knows(who));
-    const unknown = written.find(who => !this.#audiences.knows(who));
+    const names = namesIn(card.access, this.#audiences);
+    const unknown = list(card.access)
+      .map(String)
+      .find(who => !this.#audiences.knows(who));
     if (unknown !== undefined)
       warn(
-        `the site has no group "${unknown}": ${known.length ? 'it is not counted' : 'nobody sees this card'}`,
+        `the site has no group "${unknown}": ${names.includes(NOBODY) ? 'nobody sees this card' : 'it is not counted'}`,
       );
-    return known.length ? known : [NOBODY];
+    return names;
   }
 }
