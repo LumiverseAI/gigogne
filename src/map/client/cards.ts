@@ -23,7 +23,7 @@ const WIDE = 1.2;
 const CODE_SIZES = [0.8, 0.7, 0.62];
 /** In a table of more columns, on a phone, each row is a small list. */
 const MOST_COLUMNS = 3;
-/** So many cards are made before anybody sees them, and no more: the others are made when one comes to them. */
+/** From each place, so many cards are made before anybody sees them: the others are made when one comes to them. */
 const MADE_AHEAD = 900;
 
 /** While the map moves, so many milliseconds of each image may go to write cards: more, and it would stop. */
@@ -100,6 +100,12 @@ export class Cards {
   #stretch = 1;
   /** For how many seconds the map has been where it is, and the mouse too. */
   readonly #rest = { view: '', map: 0, mouse: 0 };
+  /** What the cards are drawn for: when none of it changes, they stay as they are. */
+  #drawnFor: unknown[] = [];
+  /** Each time that a card is written, or must be again. */
+  #changes = 0;
+  /** All the cards there was time for are made, and nothing comes or goes any more. */
+  #isDone = false;
 
   constructor(
     tree: Tree,
@@ -152,7 +158,9 @@ export class Cards {
         !!node.goal && read.includes(node) && this.#camera.scale / this.#camera.scaleOf(node) > 0.5;
       const goal = isRead ? 1 : 0;
       const step = this.#isStill ? 1 : seconds * 5;
-      node.unrolled = goal ? Math.min(1, node.unrolled + step) : Math.max(0, node.unrolled - step);
+      const before = node.unrolled;
+      node.unrolled = clamp(0, before + (goal ? step : -step), 1);
+      if (node.unrolled !== before) ++this.#changes;
       if (!node.unrolled && !read.includes(node)) this.#unrolled.delete(node);
       if (node.unrolled !== goal) isMoving = true;
       if (node.unrolled) this.#layout.reachFor(node);
@@ -163,6 +171,7 @@ export class Cards {
   /** The words are written again, for the places the cards now have. */
   forgetAll(withPictures = false) {
     this.#next = 0;
+    ++this.#changes;
     for (const view of this.#views.values()) {
       view.forget();
       if (withPictures) view.far.dataset.size = '';
@@ -175,6 +184,7 @@ export class Cards {
   #writeCover(node: Node): View {
     const view = this.viewOf(node);
     if (view.isCovered) return view;
+    ++this.#changes;
     if (this.#drawings.living === node) this.#drawings.stop();
     if (!this.#drawings.isProbed(node)) this.#drawings.probe(node, view);
     view.forget();
@@ -205,6 +215,7 @@ export class Cards {
   #writeWords(node: Node) {
     const view = this.viewOf(node);
     if (view.isWritten) return;
+    ++this.#changes;
     view.isWritten = true;
     view.nearness = -1;
     if (!view.isOn) view.wordsShare = 1;
@@ -400,14 +411,26 @@ export class Cards {
       this.isWriting = true;
       return;
     }
-    this.isWriting = false;
+    this.isWriting = this.#isDone = false;
     this.#missing = [];
+    this.#drawnFor = this.#signsOf(here);
+    this.#drawings.hasStirred = false;
     this.#followMouse(this.#seconds);
     this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here);
     this.#paintLines(here);
     // Who wants no movement sees none that a long image could stop.
     this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
     this.#seconds = 0;
+  }
+
+  /** Nothing changed since the last image, and nothing is still to come: there is nothing to do. */
+  isAtRest(here: Node): boolean {
+    if (!this.#isDone || this.#drawings.hasStirred) return false;
+    return this.#signsOf(here).every((sign, i) => sign === this.#drawnFor[i]);
+  }
+
+  #signsOf(here: Node): unknown[] {
+    return [JSON.stringify(this.#view), here, this.#drawings.living, this.mouse, this.#changes];
   }
 
   get #view(): Drawn {
@@ -613,7 +636,8 @@ export class Cards {
       hand.y = mix(hand.y, this.mouse[1], way);
     }
     // Under a map that moves, the cards would all be drawn again for each image.
-    hand.force = mix(hand.force, this.mouse && rest.map > REST ? 1 : 0, share);
+    const force = this.mouse && rest.map > REST ? 1 : 0;
+    hand.force = Math.abs(force - hand.force) < 0.002 ? force : mix(hand.force, force, share);
   }
 
   /**
@@ -742,14 +766,15 @@ export class Cards {
 
   /**
    * While nothing moves, and the mouse neither, writes the cards nobody has seen yet, for a few milliseconds: first
-   * those one may enter from here and what is in them, then all the others.
+   * those one may enter from here and what is in them, then the others.
    */
   makeAhead(here: Node) {
     if (Math.min(this.#rest.map, this.#rest.mouse) < IDLE) return;
     const start = performance.now();
     const isLate = () => performance.now() - start > 5;
-    const near = this.#tree.wantedKids(here);
-    for (const node of [...near, ...near.flatMap(kid => this.#tree.wantedKids(kid))]) {
+    const near = this.#tree.wantedKids(here).slice(0, MADE_AHEAD);
+    const inside = near.flatMap(kid => this.#tree.wantedKids(kid));
+    for (const node of [...near, ...inside].slice(0, MADE_AHEAD)) {
       if (isLate()) return;
       if (node.goal) this.#writeCover(node);
     }
@@ -763,6 +788,7 @@ export class Cards {
       const node = nodes[this.#next]!;
       if (node.goal) this.#writeCover(node);
     }
+    this.#isDone = !this.isWriting && [0, 1].includes(this.#hand.force);
   }
 }
 

@@ -755,6 +755,47 @@ describe('a reader', { concurrency: 3 }, () => {
     assert.match(await day.innerText(), /^read on \w+ \d+, \d{4}$/);
   });
 
+  read('from one place, the map makes no more cards ahead than a reader may want', async page => {
+    await page.goto(`${heavy}#/faults#all`);
+    const made = () => page.locator('.card').count();
+    await page.waitForFunction(() => document.querySelectorAll('.card').length >= 900, null, {
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(1500);
+    assert.ok((await made()) < 1000, `${await made()} cards`);
+  });
+
+  read('at rest the map writes nothing, and it wakes for the mouse', async page => {
+    /** How many images in a row wrote nothing, out of so many. */
+    const stillImages = (most: number) =>
+      page.evaluate(
+        count =>
+          new Promise<number>(done => {
+            let [left, still] = [count, 0];
+            const watch = new MutationObserver(() => {
+              still = -1;
+            });
+            watch.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
+            const look = () => {
+              ++still;
+              if (--left) requestAnimationFrame(look);
+              else done(still);
+            };
+            requestAnimationFrame(look);
+          }),
+        most,
+      );
+    const rests = async () => {
+      for (let tries = 0; tries < 20; ++tries) if ((await stillImages(30)) >= 20) return true;
+      return false;
+    };
+    assert.ok(await rests(), 'it never rests');
+    const card = (await page.locator('.card.top').first().boundingBox())!;
+    await page.mouse.move(card.x + 20, card.y + card.height / 2);
+    assert.ok((await stillImages(4)) < 4, 'it did not wake');
+    assert.ok(await rests(), 'it never rests under a mouse');
+  });
+
   read(
     'a card whose address has odd signs is laid on its drawing',
     async page => {

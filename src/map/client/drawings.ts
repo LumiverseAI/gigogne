@@ -24,6 +24,8 @@ export class Drawings {
   #living: { node: Node; view: View; live: Live } | null = null;
   /** A link moved: the cards must follow it. */
   hasMoved = false;
+  /** One moved, even a little: the line that leads to it follows. */
+  hasStirred = false;
 
   constructor(modules: DrawingModules, tree: Tree, layout: Layout, isStill: boolean) {
     this.#modules = modules;
@@ -197,7 +199,9 @@ export class Drawings {
       const [width, height] = [box.width / area.width, box.height / area.height];
       const isPoint = width < POINT[0] && height < POINT[1];
       const spot: Spot = isPoint ? [x + width / 2, y + height / 2] : [x, y, width, height];
-      if (hasJumped(node.spots[address], spot)) this.hasMoved = true;
+      const before = node.spots[address];
+      if (hasJumped(before, spot)) this.hasMoved = true;
+      if (String(before) !== String(spot)) this.hasStirred = true;
       node.spots[address] = spot;
     }
   }

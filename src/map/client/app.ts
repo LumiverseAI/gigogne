@@ -269,6 +269,7 @@ class App {
     this.#drawings.follow();
     if (this.#drawings.hasMoved && !this.#camera.isFlying) this.#arrange();
     this.#camera.step(now, seconds);
+    if (!this.#camera.isMoving && this.#cards.isAtRest(this.#here)) return;
     this.#settle(seconds);
     const here = this.#camera.cardAt([this.#camera.x, this.#camera.y], true);
     if (here !== this.#here) {
