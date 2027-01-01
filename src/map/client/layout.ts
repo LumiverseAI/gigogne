@@ -250,11 +250,20 @@ export class Layout {
     const others = kids.filter(kid => !shown.some(s => s.node === kid));
     if (shown.some(({ spot }) => spot.length === 4)) this.#onPlaces(node, shown, others, hasBody);
     else if (shown.length) this.#besidePoints(node, shown, others, hasBody);
+    else if (!kids.length && node.card.drawing!.picture?.startsWith('<video')) this.#film(node, hasBody);
     else {
       if (hasBody) node.bodyArea = this.#underHead(node, 520);
       node.drawingArea = kids.length ? [600, 50, 940, 430] : [610, 60, 930, 880];
       this.#cards(kids, [600, 500, 940, 450]);
     }
+  }
+
+  /** One came for the film: it has the whole card, under its title. More words are further down. */
+  #film(node: Node, hasBody: boolean) {
+    node.headWidth = 1480;
+    const top = this.#underHead(node, 0)[1];
+    node.drawingArea = [60, top, 1480, Math.max(480, 950 - top)];
+    if (hasBody) node.bodyArea = [60, this.height, 1100, 0];
   }
 
   /** Where a drawing begins: lower when the sentence of the card is long, but it keeps half of the card. */

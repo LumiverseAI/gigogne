@@ -994,6 +994,16 @@ read('a film plays where the reader is, and a click stops it', async page => {
   assert.equal(await playing(page), 0);
 });
 
+read('a film has the whole card, under its title', async page => {
+  await page.goto(`${cinema}#/#turn`);
+  await calm(page);
+  const [card, film] = await Promise.all(
+    ['.card.here', '.card.here .near'].map(async part => (await page.locator(part).boundingBox())!),
+  );
+  assert.ok(film!.width > 0.9 * card!.width, `${film!.width} of ${card!.width}`);
+  assert.ok(film!.height > 0.6 * card!.height, `${film!.height} of ${card!.height}`);
+});
+
 read(
   'a reader who wants nothing to move starts the film',
   async page => {
