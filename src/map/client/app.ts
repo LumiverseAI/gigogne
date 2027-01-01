@@ -132,7 +132,6 @@ class App {
   #go(wanted: Node, isWritten = true) {
     const node = wanted.twin ?? wanted;
     let isNew = false;
-    this.#goal = node;
     for (const around of this.#tree.pathTo(node)) {
       if (this.#tree.showAnyway(around)) isNew = true;
       if (this.#drawings.isProbed(around)) continue;
@@ -149,7 +148,8 @@ class App {
       this.#cards.viewOf(this.#step).element.classList.add('at');
       this.#drawings.show(node.up!, this.#step);
     }
-    this.#camera.flyTo(this.#step ? node.up! : node);
+    this.#goal = this.#step ? node.up! : node;
+    this.#camera.flyTo(this.#goal);
   }
 
   #goBeside(step: 1 | -1) {
@@ -254,15 +254,14 @@ class App {
     if (this.#drawings.hasMoved && !this.#camera.isFlying) this.#arrange();
     this.#camera.step(now, seconds);
     this.#settle(seconds);
-    const isMoving = this.#unroll(seconds) || this.#camera.isMoving || this.#settling > 0;
-    this.#cards.paint(this.#here, now / 1000, seconds, isMoving);
-    this.#wakeDrawing();
-
     const here = this.#camera.cardAt([this.#camera.x, this.#camera.y], true);
     if (here !== this.#here) {
       this.#arrive(here);
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
+    const isMoving = this.#unroll(seconds) || this.#camera.isMoving || this.#settling > 0;
+    this.#cards.paint(this.#here, now / 1000, seconds, isMoving);
+    this.#wakeDrawing();
     this.#paintBar();
     if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);
     // For who watches the page from outside: a test, or a program that takes pictures.

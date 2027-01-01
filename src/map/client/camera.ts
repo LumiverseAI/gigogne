@@ -29,6 +29,8 @@ interface Wheel {
 
 /** How much a flight rises: more, and it goes higher and faster. */
 const RISE = 1.3;
+/** The smallest letters of a card that one reads, in pixels. */
+const LEAST_LETTERS = 12;
 /** Between the paper of a long card and the end of the map, in pixels. */
 const MARGIN = 14;
 /** A page let go goes on for as long as this, in seconds, at the speed of the finger. */
@@ -77,11 +79,23 @@ export class Camera {
     this.#turn = null;
   }
 
-  /** The scale at which a card fills the map. */
+  /**
+   * The scale at which a card fills the map. Where there is little height, as in a window or a phone that lies down,
+   * it goes on below: its letters would else be too small, and there is a page to turn.
+   */
   scaleOf(node: Node, region = this.region): number {
     const width = node.goal![2];
     const margin = node === this.#tree.root ? 0.985 : 0.94;
-    return margin * Math.min(region.width / width, region.height / this.#layout.tallness(width));
+    const { isTall, letters } = this.#layout;
+    const widest = region.width / width;
+    const whole = region.height / this.#layout.tallness(width);
+    const least = isTall ? widest : (LEAST_LETTERS / letters) * (this.#layout.width / width);
+    return margin * Math.min(widest, Math.max(whole, least));
+  }
+
+  /** Whether a card is a page to turn: its paper is longer than the map. */
+  #isPage(node: Node, scale = this.scaleOf(node), region = this.region): boolean {
+    return ((node.length * node.goal![2]) / this.#layout.width) * scale > region.height;
   }
 
   /** Where the eye is to read a card. A long one is read from its beginning. */
@@ -89,8 +103,8 @@ export class Camera {
     const [x, y, width] = node.goal!;
     const scale = this.scaleOf(node, region);
     const middle = y + this.#layout.tallness(width) / 2;
-    const isLong = node.length > this.#layout.height;
-    return { x: x + width / 2, y: isLong ? this.#endsOf(node, scale, region)[0] : middle, scale };
+    const isPage = this.#isPage(node, scale, region);
+    return { x: x + width / 2, y: isPage ? this.#endsOf(node, scale, region)[0] : middle, scale };
   }
 
   /** The eye goes from the first to the second, from the beginning of a long card to its end. */
@@ -104,7 +118,7 @@ export class Camera {
   /** How much of the page is seen, and where: from 0 to 1. Nothing when it is not a page to turn. */
   get pageSeen(): [from: number, to: number] | undefined {
     const { page, scale } = this;
-    if (!page.goal || page.length <= this.#layout.height) return undefined;
+    if (!page.goal || !this.#isPage(page)) return undefined;
     const share = scale / this.scaleOf(page);
     if (share < 0.9 || share > 1.35) return undefined;
     const [, top, width] = page.goal;

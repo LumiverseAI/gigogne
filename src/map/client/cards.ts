@@ -177,10 +177,14 @@ export class Cards {
       view.more.textContent = `${aside} ${this.#words.more}`;
 
       // The words may go elsewhere once one knows how long they are, and then have another width.
-      for (let tries = 0; tries < 4; ++tries) {
+      let room = '';
+      for (let tries = 0; tries < 6; ++tries) {
         view.head.style.width = `${node.headWidth}px`;
-        const headHeight = view.head.offsetHeight * node.headScale;
-        if (!this.#layout.measured(node, headHeight, this.#sizeBody(node, view))) break;
+        // The body has the room that the head leaves: it is sized when that is known.
+        if (this.#layout.measured(node, 'headHeight', view.head.offsetHeight * node.headScale)) continue;
+        if (room === String(node.bodyArea)) break;
+        room = String(node.bodyArea);
+        if (!this.#layout.measured(node, 'bodyHeight', this.#sizeBody(node, view))) break;
       }
       view.headTitle = view.head.querySelector('h2')!.offsetTop;
       view.forgetParts();
@@ -286,7 +290,7 @@ export class Cards {
     const fit = (last: HTMLElement, least: number): number =>
       biggestThat(least, biggest, 0.03, scale => {
         cover.style.width = `${width / scale}px`;
-        return (last.offsetTop + last.offsetHeight - lift) * scale <= height;
+        return ((last.offsetTop + last.offsetHeight - lift) * scale) / height;
       });
     const withLead = lead && !node.isTiny ? fit(lead, node.isPicture ? 1.35 : 2.2) : 0;
     view.farLead = withLead ? 1 : 0;
@@ -308,12 +312,12 @@ export class Cards {
     const isAlone = !node.card.drawing && !this.#tree.wantedKids(node).length;
     const most = isAlone ? (isTall ? 38 : 36) : isTall ? least : 27;
     const code = [...view.body.querySelectorAll('pre')];
-    const fits = (letters: number) => {
+    // By whole numbers: the browser then knows the shape of most words from the other cards.
+    biggestThat(least, most, 1, letters => {
       style.fontSize = `${letters}px`;
       for (const lines of code) sizeCode(lines);
-      return view.body.offsetHeight <= height;
-    };
-    if (!biggestThat(least, most, 0.5, fits)) fits(least);
+      return view.body.offsetHeight / height;
+    });
     return view.body.offsetHeight;
   }
 
@@ -331,13 +335,15 @@ export class Cards {
     this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
   }
 
-  /** A few cards at a time, and one at least: the next image takes the others. */
+  /** What a few milliseconds allow, and one cover or the words of one card at least: the next image takes the rest. */
   #writeMissing(most: number) {
     const start = performance.now();
+    const isLate = () => performance.now() - start > most;
     for (const { node, isRead } of this.#missing.sort((a, b) => b.size - a.size)) {
       this.#writeCover(node);
+      if (isLate()) return;
       if (isRead) this.#writeWords(node);
-      if (performance.now() - start > most) return;
+      if (isLate()) return;
     }
   }
 
@@ -595,23 +601,28 @@ export class Cards {
   }
 }
 
-/** The biggest number, to a share of itself, that is good for the test, which every smaller one passes too. Or 0. */
-function biggestThat(
-  least: number,
-  most: number,
-  precision: number,
-  isGood: (value: number) => boolean,
-): number {
-  if (isGood(most)) return most;
-  if (!isGood(least)) return 0;
-  let [good, bad] = [least, most];
-  while (bad - good > precision) {
-    const middle = (good + bad) / 2;
-    if (isGood(middle)) good = middle;
-    else bad = middle;
+/**
+ * The biggest size, by steps from the least, with which words take no more than their room. Or 0, and they have the
+ * least. `shareOf` gives them a size and says how much of the room they take. Each time the browser lays them all out,
+ * which takes long on a phone: as they take about the square of their size, one goes at once near to the answer.
+ */
+function biggestThat(least: number, most: number, step: number, shareOf: (size: number) => number): number {
+  const first = Math.min(least, most);
+  let [size, share] = [first, shareOf(first)];
+  if (share > 1) return 0;
+  const last = Math.floor((most - first) / step);
+  let [good, bad] = [0, last + 1];
+  for (let tries = 0; bad - good > 1; ++tries) {
+    const guess = tries < 3 ? (size / Math.sqrt(share) - first) / step : (good + bad) / 2;
+    const next = clamp(good + 1, Math.floor(guess), bad - 1);
+    size = first + next * step;
+    share = shareOf(size);
+    if (share > 1) bad = next;
+    else good = next;
   }
-  isGood(good);
-  return good;
+  const biggest = first + good * step;
+  if (size !== biggest) shareOf(biggest);
+  return biggest;
 }
 
 /** "2/5", for one who hears the page. */

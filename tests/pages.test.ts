@@ -139,7 +139,7 @@ test('a promise takes its state from the results that prove it, and its reader s
   assert.deepEqual(errors, []);
   const stateOf = (id: string) => card(`promises#${id}`)!.state!.label;
   assert.deepEqual([stateOf('quiet'), stateOf('hot'), stateOf('new')], ['Broken', 'Kept', 'Not tested']);
-  assert.equal(card('promises#tests')!.summary, '1 passed', 'the hidden result is not counted');
+  assert.equal(card('promises#tests')!.summary, 'Passed\u00a01', 'the hidden result is not counted');
 });
 
 test('a card opens by its id, its url or its name, and code that names it is a link', async () => {

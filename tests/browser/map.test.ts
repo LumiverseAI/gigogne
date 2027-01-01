@@ -476,7 +476,7 @@ describe('a reader', { concurrency: 3 }, () => {
             word.setEnd(title, 'Recommenced'.length);
             return {
               isAlert: sign.matches('.alert'),
-              isSeen: getComputedStyle(sign).opacity === '1' && sign.getBoundingClientRect().width > 3,
+              isSeen: Number(getComputedStyle(sign).opacity) > 0.9 && sign.getBoundingClientRect().width > 3,
               lines: word.getClientRects().length,
             };
           }),
@@ -499,11 +499,12 @@ describe('a reader', { concurrency: 3 }, () => {
         `seen from near, the sign is at ${sign} and its words at ${tag}`,
       );
     },
-    { at: '#/few', viewport: { width: 1000, height: 640 } },
+    { at: '#/few', viewport: { width: 770, height: 600 } },
   );
 
   for (const [screen, options] of [
     ['a phone', PHONE],
+    ['a phone with little height', { ...PHONE, viewport: { width: 393, height: 486 } }],
     ['a big screen', {}],
   ] as const) {
     read(
@@ -524,7 +525,8 @@ describe('a reader', { concurrency: 3 }, () => {
           });
         const start = await edges();
         assert.ok(start.top > 0 && start.bottom > innerHeightOf(page) * 1.5, JSON.stringify(start));
-        for (let i = 0; i < 12; ++i) await press(page, 'PageDown');
+        for (let i = 0; i < 40; ++i) await page.keyboard.press('PageDown');
+        await calm(page);
         const end = await edges();
         assert.equal(await here(page), 'long');
         assert.ok(

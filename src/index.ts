@@ -34,7 +34,7 @@ export interface Card {
   title: string;
   /**
    * One sentence, read from far. When absent it is the first paragraph of the body, or else a count of what this
-   * reader sees inside, "2 Doing, 5 Done". Never count here: hidden cards would be counted too.
+   * reader sees inside, "Doing 2 · Done 5". Never count here: hidden cards would be counted too.
    */
   summary?: Markdown;
   /** The rest. A heading in it makes a card inside. */

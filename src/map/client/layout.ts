@@ -17,8 +17,8 @@ const LONG_WORDS = 700;
 
 /** A list, in the units of a card: `card` is how wide each card is, and the letters beside it. */
 const LIST = {
-  tall: { card: 86, gap: 32, title: 34, says: 29, titleLines: 3, saysLines: 2 },
-  wide: { card: 118, gap: 24, title: 25, says: 20, titleLines: 2, saysLines: 1 },
+  tall: { card: 86, gap: 32, title: 34, says: 29, titleLines: 3, saysLines: 4 },
+  wide: { card: 118, gap: 24, title: 25, says: 20, titleLines: 2, saysLines: 2 },
 };
 /** How wide a letter is, in shares of its size. */
 const LETTER = 0.5;
@@ -109,11 +109,10 @@ export class Layout {
     for (const kid of this.#tree.wantedKids(node)) this.inside(kid);
   }
 
-  /** The words of a card are written, and take this much. Returns whether something moved to make room for them. */
-  measured(node: Node, headHeight: number, bodyHeight: number): boolean {
-    const isKnown = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 1;
-    if (isKnown(node.headHeight, headHeight) && isKnown(node.bodyHeight, bodyHeight)) return false;
-    Object.assign(node, { headHeight, bodyHeight });
+  /** The words of a card are written, and take this much. Returns whether it is news: something may have moved. */
+  measured(node: Node, part: 'headHeight' | 'bodyHeight', height: number): boolean {
+    if (Math.abs((node[part] ?? Infinity) - height) < 1) return false;
+    node[part] = height;
     this.#lay(node);
     if (node.goal) this.#toWorld(node, true);
     return true;
@@ -311,8 +310,10 @@ export class Layout {
     }
     const half = (width - 40) / 2;
     const room = half - this.list.card - 26;
-    const isShort = kids.filter(kid => linesOf(kid.card.title, this.list.title, room) < 3).length;
-    if (width < 850 || isShort < kids.length * 0.8) {
+    const { title, says, titleLines, saysLines } = this.list;
+    const hasRoom = ({ card }: Node) =>
+      linesOf(card.title, title, room) <= titleLines && linesOf(saidOf(card), says, room) <= saysLines;
+    if (width < 850 || kids.filter(hasRoom).length < kids.length * 0.8) {
       this.#list(kids, [left, top, width]);
       return;
     }
@@ -335,11 +336,9 @@ export class Layout {
     const room = left + width - x;
     let y = top;
     for (const kid of kids) {
-      const { state, summary } = kid.card;
-      const said = `${state?.label ?? ''} ${summary.text}`.trim();
       const words =
         Math.min(titleLines, linesOf(kid.card.title, title, room)) * title +
-        Math.min(saysLines, linesOf(said, says, room)) * says;
+        Math.min(saysLines, linesOf(saidOf(kid.card), says, room)) * says;
       const height = Math.max(this.tallness(card), words * LINE + 8);
       kid.box = [left, y + (height - this.tallness(card)) / 2, card];
       kid.row = [x, y, room, height];
@@ -385,6 +384,9 @@ export class Layout {
     return w;
   }
 }
+
+/** What a list says of a card, under its title. */
+const saidOf = ({ state, summary }: Node['card']) => `${state?.label ?? ''} ${summary.text}`.trim();
 
 /** About how many lines these words take, with letters of this size. */
 function linesOf(words: string, size: number, width: number): number {

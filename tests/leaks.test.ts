@@ -687,8 +687,8 @@ describe('what stays inside', () => {
       { ...hidden, state: 'hums' },
     );
     const { card } = await new TestSite(files).build();
-    assert.equal(card('rotor#tickets')!.summary, '1 hums');
-    assert.equal(card('rotor#tickets', 'internal')!.summary, '2 hums');
+    assert.equal(card('rotor#tickets')!.summary, 'Hums\u00a01');
+    assert.equal(card('rotor#tickets', 'internal')!.summary, 'Hums\u00a02');
   });
 });
 
