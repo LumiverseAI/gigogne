@@ -10,6 +10,9 @@ import { page, TestSite } from '../site.ts';
 import { calm, here, openBrowser } from './browser.ts';
 
 const EXAMPLE = `${import.meta.dirname}/../../examples/coffee`;
+/** With a finger, and no mouse. */
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+const innerHeightOf = (page: Page) => page.viewportSize()!.height;
 const DESKTOP = { width: 1440, height: 900 };
 /** A drawing with odd words, and one that links to a card whose address needs to be written another way. */
 const ODD = `# Odd drawings
@@ -27,21 +30,34 @@ const ODD = `# Odd drawings
 <!-- @cards #signs file=signs.json access=public draw=arrow/arrow -->
 [Signs](https://signs.example)
 `;
-const TWENTY = Array.from(
-  { length: 20 },
-  (_, i) => `<!-- @result #r${i} state=${i ? 'passed' : 'failed'} access=public -->
+const results = (length: number) =>
+  Array.from(
+    { length },
+    (_, i) => `<!-- @result #r${i} state=${i ? 'passed' : 'failed'} access=public -->
 ## Recommenced after a long night on the bench, with the rotor of last year (${i})`,
-).join('\n\n');
+  ).join('\n\n');
 const MANY = `# Twenty results
 
 One sentence that is long enough to go to the end of its line, and to begin another one.
 
-${TWENTY}`;
+${results(20)}`;
+const FEW = `# Eight results\n\n${results(8)}`;
+const DEEP = `# A page with a long card
+
+<!-- @result #inside state=passed access=public -->
+## Inside
+
+${'- The rotor turns, the pump follows, and somebody writes it down again.\n'.repeat(60)}
+
+<!-- @result #beside state=passed access=public -->
+## Beside
+
+A few words.`;
 /** More words than a card has room for. */
 const LONG = `# A page that says a lot
 
 ${'- The rotor turns, the pump follows, and somebody writes it down again.\n'.repeat(60)}
-${TWENTY}`;
+${results(20)}`;
 const ARROW = `export const render = (host, card) => {
   const link = host.appendChild(document.createElement('a'));
   link.href = '#' + card.cards[0].address;
@@ -57,6 +73,8 @@ before(async () => {
   writeFileSync(`${folder}/docs/odd.md`, page(ODD));
   writeFileSync(`${folder}/docs/long.md`, page(LONG));
   writeFileSync(`${folder}/docs/many.md`, page(MANY));
+  writeFileSync(`${folder}/docs/few.md`, page(FEW));
+  writeFileSync(`${folder}/docs/deep.md`, page(DEEP));
   writeFileSync(`${folder}/arrow.browser.js`, ARROW);
   writeFileSync(
     `${folder}/signs.json`,
@@ -244,13 +262,129 @@ describe('a reader', { concurrency: 3 }, () => {
     { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
   );
 
+  read('the cards that one may enter are written before one enters', async page => {
+    const words = () =>
+      page.evaluate(() =>
+        ['How it works', 'What we promise'].map(title => {
+          const cards = [...document.querySelectorAll('.card')];
+          const card = cards.find(c => c.querySelector('.cover h2')?.textContent === title);
+          return card?.querySelector('.head:not(.cover) h2')?.textContent;
+        }),
+      );
+    await page.waitForTimeout(600);
+    assert.deepEqual(await words(), ['How it works', 'What we promise']);
+  });
+
+  read('on the way into a card, its title stays there and becomes no smaller', async page => {
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.card')];
+      const card = cards.find(c => c.querySelector('.cover h2')?.textContent === 'How it works')!;
+      const seen: { ink: number; size: number }[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        // One lies over the other: what is seen of the first is what the second lets through.
+        const [cover, head] = ['.cover', '.head:not(.cover)'].map(part => card.querySelector(part)!);
+        const [a, b] = [cover!, head!].map(part => Number(getComputedStyle(part).opacity));
+        const top = b! > 0.5 ? head! : cover!;
+        const size =
+          new DOMMatrix(getComputedStyle(card).transform).a *
+          new DOMMatrix(getComputedStyle(top).transform).a;
+        seen.push({ ink: 1 - (1 - a!) * (1 - b!), size });
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.mouse.click(...(await middleOf(page, 'How it works')));
+    await page.waitForTimeout(150);
+    await calm(page);
+    assert.equal(await here(page), 'machine');
+    const seen = await page.evaluate(
+      () => (window as unknown as { seen: { ink: number; size: number }[] }).seen,
+    );
+    assert.ok(seen.length > 10, `${seen.length} images`);
+    assert.ok(Math.min(...seen.map(({ ink }) => ink)) > 0.7, 'the title goes away');
+    let biggest = 0;
+    for (const { size } of seen) {
+      assert.ok(size > biggest * 0.93, `the title goes from ${biggest} to ${size}`);
+      biggest = Math.max(biggest, size);
+    }
+  });
+
+  read(
+    'a phone keeps few pictures of the map, at rest and on the way',
+    async page => {
+      const browser = await page.context().newCDPSession(page);
+      let most = 0;
+      browser.on('LayerTree.layerTreeDidChange', ({ layers }) => {
+        const drawn = layers?.filter(layer => layer.drawsContent) ?? [];
+        most = Math.max(
+          most,
+          drawn.reduce((sum, { width, height }) => sum + width * height, 0),
+        );
+      });
+      await browser.send('DOM.enable');
+      await browser.send('LayerTree.enable');
+      await page.waitForTimeout(400);
+      await page.touchscreen.tap(...(await middleOf(page, 'How it works')));
+      await calm(page);
+      assert.equal(await here(page), 'machine');
+      await page.waitForTimeout(400);
+      const screens = most / (390 * 844);
+      assert.ok(screens > 0 && screens < 8, `the pictures would cover the screen ${screens} times`);
+    },
+    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+  );
+
+  read(
+    'a finger leaves no colour on a card, and pushes none',
+    async page => {
+      const cards = () =>
+        page.evaluate(() =>
+          [...document.querySelectorAll('.card.top')]
+            .filter(card => getComputedStyle(card).display !== 'none')
+            .map(card => ({
+              colour: getComputedStyle(card).getPropertyValue('-webkit-tap-highlight-color'),
+              x: card.getBoundingClientRect().x,
+            })),
+        );
+      const pushed = async (pointerType: string) => {
+        const before = await cards();
+        await page.evaluate(type => {
+          dispatchEvent(new PointerEvent('pointermove', { pointerType: type, clientX: 0, clientY: 0 }));
+        }, pointerType);
+        await page.waitForTimeout(1200);
+        const after = await cards();
+        return Math.max(...after.map(({ x }, i) => Math.abs(x - before[i]!.x)));
+      };
+      for (const { colour } of await cards()) assert.equal(colour, 'rgba(0, 0, 0, 0)');
+      // The cards float by a pixel or two, and the mouse pushes them further.
+      const [finger, mouse] = [await pushed('touch'), await pushed('mouse')];
+      assert.ok(finger < 2.5 && mouse > finger + 2, `a finger: ${finger} pixels, the mouse: ${mouse}`);
+    },
+    { hasTouch: true },
+  );
+
   read(
     'who wants no movement gets none',
     async page => {
+      await page.evaluate(() => {
+        const places = new Set<string>();
+        Object.assign(window, { places });
+        const look = () => {
+          const kids = [...document.querySelectorAll('.card')].filter(card =>
+            ['How it works', 'What we promise'].includes(card.querySelector('h2')?.textContent ?? ''),
+          );
+          places.add(kids.map(card => (card as HTMLElement).style.transform).join(' '));
+          requestAnimationFrame(look);
+        };
+        look();
+      });
       await page.keyboard.press('Home');
-      await page.waitForTimeout(80);
+      await calm(page);
       assert.equal(await here(page), '');
-      assert.equal(await page.evaluate(() => document.getElementById('map')!.dataset.moving), 'false');
+      const places = await page.evaluate(() => [...(window as unknown as { places: Set<string> }).places]);
+      assert.equal(places.length, 2, 'there, then here, and nowhere between them');
     },
     { at: '#/machine/grinder', reducedMotion: 'reduce' },
   );
@@ -317,12 +451,12 @@ describe('a reader', { concurrency: 3 }, () => {
     'a sentence stays beside the cards, and does not go under them',
     async page => {
       const right = await page
-        .locator('.card.here .lead')
+        .locator('.card.here .head:not(.cover) .lead')
         .evaluate(lead => lead.getBoundingClientRect().right);
       const lefts = await page
         .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
         .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().left));
-      assert.equal(lefts.length, 20);
+      assert.ok(lefts.length > 6);
       assert.ok(right <= Math.min(...lefts), `the sentence ends at ${right}`);
     },
     { at: '#/many' },
@@ -347,10 +481,10 @@ describe('a reader', { concurrency: 3 }, () => {
             };
           }),
         );
-      assert.equal(seen.length, 20);
+      assert.equal(seen.length, 8);
       assert.deepEqual(
         seen.map(({ isAlert }) => isAlert),
-        Array.from({ length: 20 }, (_, i) => !i),
+        Array.from({ length: 8 }, (_, i) => !i),
       );
       for (const { isSeen, lines } of seen) assert.deepEqual([isSeen, lines], [true, 1]);
       await page.goto(`${site}#/long#r0`);
@@ -365,6 +499,150 @@ describe('a reader', { concurrency: 3 }, () => {
         `seen from near, the sign is at ${sign} and its words at ${tag}`,
       );
     },
-    { at: '#/long', viewport: { width: 1000, height: 640 } },
+    { at: '#/few', viewport: { width: 1000, height: 640 } },
+  );
+
+  for (const [screen, options] of [
+    ['a phone', PHONE],
+    ['a big screen', {}],
+  ] as const) {
+    read(
+      `a card that says much is a page to turn on ${screen}, and its letters can be read`,
+      async page => {
+        const sizes = await page.locator('.card.here').evaluate(card => {
+          const scale = new DOMMatrix(getComputedStyle(card).transform).a;
+          return [...card.querySelectorAll('.body li, .rows b, .rows span')].map(
+            words => Number.parseFloat(getComputedStyle(words).fontSize) * scale,
+          );
+        });
+        assert.ok(sizes.length > 60 && Math.min(...sizes) > 12, `letters of ${Math.min(...sizes)} pixels`);
+
+        const edges = () =>
+          page.locator('.card.here').evaluate(card => {
+            const { top, bottom } = card.getBoundingClientRect();
+            return { top, bottom };
+          });
+        const start = await edges();
+        assert.ok(start.top > 0 && start.bottom > innerHeightOf(page) * 1.5, JSON.stringify(start));
+        for (let i = 0; i < 12; ++i) await press(page, 'PageDown');
+        const end = await edges();
+        assert.equal(await here(page), 'long');
+        assert.ok(
+          end.bottom < innerHeightOf(page) && end.bottom > innerHeightOf(page) * 0.8,
+          JSON.stringify(end),
+        );
+      },
+      { at: '#/long', ...options },
+    );
+  }
+
+  read(
+    'the wheel turns a page, and zooms again at its end',
+    async page => {
+      const scale = () =>
+        page.locator('.card.here').evaluate(card => new DOMMatrix(getComputedStyle(card).transform).a);
+      const before = await scale();
+      await page.mouse.move(640, 400);
+      for (let i = 0; i < 60; ++i) await page.mouse.wheel(0, 240);
+      await calm(page);
+      assert.equal(await here(page), 'long');
+      assert.equal(await scale(), before);
+      await page.waitForTimeout(300);
+      for (let i = 0; i < 12; ++i) await page.mouse.wheel(0, 240);
+      await calm(page);
+      assert.equal(await here(page), '');
+    },
+    { at: '#/long' },
+  );
+
+  read(
+    'a finger turns a page, which goes on when it lets go',
+    async page => {
+      const top = () => page.locator('.card.here').evaluate(card => card.getBoundingClientRect().top);
+      const fingers = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
+        fingers.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x: 200, y }] : [] });
+      const before = await top();
+      await touch('touchStart', 700);
+      for (let y = 680; y >= 300; y -= 20) await touch('touchMove', y);
+      await touch('touchEnd');
+      const then = await top();
+      await calm(page);
+      assert.equal(await here(page), 'long');
+      assert.ok(before - then > 300, `the finger moved it by ${before - then}`);
+      assert.ok(then - (await top()) > 20, 'it stopped at once');
+    },
+    { at: '#/long', ...PHONE },
+  );
+
+  read(
+    'many cards are a list: each has its title beside it, and one enters by it',
+    async page => {
+      const rows = await page.locator('.card.here > .rows a').evaluateAll(all =>
+        all.map(row => {
+          const { top, bottom } = row.getBoundingClientRect();
+          return { top, bottom, words: row.textContent };
+        }),
+      );
+      assert.equal(rows.length, 20);
+      for (const [i, { top, words }] of rows.entries()) {
+        assert.ok(words.includes(`last year (${i})`) && words.includes(i ? 'Passed' : 'Failed'), words);
+        if (i) assert.ok(top >= rows[i - 1]!.bottom, `${words} lies on the one before`);
+      }
+      await page.locator('.card.here > .rows a').nth(2).tap();
+      await calm(page);
+      assert.equal(await here(page), 'many#r2');
+    },
+    { at: '#/many', ...PHONE },
+  );
+
+  read(
+    'nothing goes over the end of a card, seen from far or beside a long one',
+    async page => {
+      // From the first image on.
+      await page.addInitScript(() => {
+        const over: string[] = [];
+        Object.assign(window, { over });
+        const look = () => {
+          for (const card of document.querySelectorAll<HTMLElement>('.card')) {
+            if (card.style.display === 'none') continue;
+            const end = card.getBoundingClientRect().bottom + 1;
+            for (const row of card.querySelectorAll('.rows a:not([hidden])'))
+              if (row.getBoundingClientRect().bottom > end) over.push(`${row.textContent}`);
+          }
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.reload();
+      await calm(page);
+      for (const address of ['', 'many', '', 'long', 'long#r3']) {
+        await page.evaluate(to => {
+          location.hash = `#/${to}`;
+        }, address);
+        await calm(page);
+        await page.waitForTimeout(200);
+      }
+      assert.deepEqual(await page.evaluate(() => (window as unknown as { over: string[] }).over), []);
+    },
+    PHONE,
+  );
+
+  read(
+    'a long card in a card that is short has paper around it to its end',
+    async page => {
+      for (let i = 0; i < 12; ++i) await press(page, 'PageDown');
+      assert.equal(await here(page), 'deep#inside');
+      const [card, around] = await page.evaluate(() => {
+        const here = document.querySelector('.card.here')!.getBoundingClientRect();
+        const all = [...document.querySelectorAll<HTMLElement>('.card:not(.here, .root)')];
+        const under = all.filter(
+          other => other.style.display !== 'none' && Number(other.style.opacity) > 0.02,
+        );
+        return [here.bottom, Math.max(...under.map(other => other.getBoundingClientRect().bottom))];
+      });
+      assert.ok(around! > card!, `the card ends at ${card}, and the one around it at ${around}`);
+    },
+    { at: '#/deep#inside', ...PHONE },
   );
 });

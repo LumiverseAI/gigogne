@@ -117,6 +117,16 @@ class App {
     this.#settling = atOnce ? 0 : 1;
   }
 
+  /** The screen has another size: the reader stays where they were, or is where they were going. */
+  #resize() {
+    const node = this.#camera.isFlying ? this.#goal : this.#here;
+    const seen = this.#camera.pageSeen;
+    this.#arrange(true);
+    for (const around of this.#tree.pathTo(node)) this.#cards.prepare(around);
+    this.#camera.jumpTo(node);
+    if (seen && node === this.#here) this.#camera.showPageFrom(seen[0]);
+  }
+
   // ------------------------------------------------------------------------------------------ going
 
   #go(wanted: Node, isWritten = true) {
@@ -244,8 +254,8 @@ class App {
     if (this.#drawings.hasMoved && !this.#camera.isFlying) this.#arrange();
     this.#camera.step(now, seconds);
     this.#settle(seconds);
-    const isRolling = this.#unroll(seconds);
-    this.#cards.paint(this.#here, now / 1000);
+    const isMoving = this.#unroll(seconds) || this.#camera.isMoving || this.#settling > 0;
+    this.#cards.paint(this.#here, now / 1000, seconds, isMoving);
     this.#wakeDrawing();
 
     const here = this.#camera.cardAt([this.#camera.x, this.#camera.y], true);
@@ -254,17 +264,18 @@ class App {
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
     this.#paintBar();
-    const isMoving = this.#camera.isMoving || this.#settling > 0 || isRolling;
-    if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead();
+    if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);
     // For who watches the page from outside: a test, or a program that takes pictures.
-    Object.assign(byId('map').dataset, { here: this.#here.card.address, moving: String(isMoving) });
+    Object.assign(byId('map').dataset, {
+      here: this.#here.card.address,
+      moving: String(isMoving || this.#cards.isWriting),
+    });
   }
 
   /** The long cards that the reader is in, or goes to, show all their paper. */
   #unroll(seconds: number): boolean {
-    const read = this.#tree.pathTo(this.#here);
-    const goal = this.#camera.isFlying ? this.#tree.pathTo(this.#goal) : [];
-    return this.#cards.unroll([...read, ...goal], seconds);
+    const read = this.#camera.isFlying ? this.#goal : this.#here;
+    return this.#cards.unroll(this.#tree.pathTo(read), seconds);
   }
 
   /** Where one is on a page that is longer than the map. */
@@ -272,8 +283,8 @@ class App {
     const { style } = byId('bar');
     const seen = this.#camera.pageSeen;
     style.opacity = seen ? '1' : '0';
-    // On a phone the buttons leave the words alone, but for the beginning and the end of the page.
-    byId('zoom').classList.toggle('aside', !!seen && seen[0] > 0.01 && seen[1] < 0.99);
+    // On a phone the buttons would hide the words: one goes out by the path, or with two fingers.
+    byId('zoom').classList.toggle('aside', !!seen);
     if (!seen) return;
     const { y, height } = this.#camera.region;
     const [from, to] = seen;
@@ -330,8 +341,7 @@ class App {
     addEventListener('resize', () => {
       clearTimeout(timer);
       timer = window.setTimeout(() => {
-        this.#arrange(true);
-        this.#camera.jumpTo(this.#here);
+        this.#resize();
       }, 120);
     });
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

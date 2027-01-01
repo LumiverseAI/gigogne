@@ -33,6 +33,8 @@ const RISE = 1.3;
 const MARGIN = 14;
 /** A page let go goes on for as long as this, in seconds, at the speed of the finger. */
 const SLIDE = 0.32;
+/** How strong the spring of a flight is: more, and it leaves faster and lands more slowly. */
+const SPRING = 6.5;
 
 export class Camera {
   x = 0;
@@ -111,6 +113,14 @@ export class Camera {
     return [clamp(0, (this.y - half - top) / all, 1), clamp(0, (this.y + half - top) / all, 1)];
   }
 
+  /** Turns the page at once, with this share of it above the screen. */
+  showPageFrom(share: number) {
+    const [, top, width] = this.page.goal!;
+    const all = (this.page.length * width) / this.#layout.width;
+    const [first, last] = this.#endsOf(this.page);
+    this.y = clamp(first, top + share * all + this.region.height / 2 / this.scale, last);
+  }
+
   /** Whether the page has something more in this direction. */
   canTurn(direction: number): boolean {
     if (!this.pageSeen) return false;
@@ -147,14 +157,14 @@ export class Camera {
   cardAt([x, y]: [number, number], isRead: boolean): Node {
     let node = this.#tree.root;
     for (;;) {
-      const under = this.#tree.wantedKids(node).filter(({ goal, length, unrolled }) => {
-        if (!goal) return false;
-        const [left, top, width] = goal;
-        const height = unrolled ? (length * width) / this.#layout.width : this.#layout.tallness(width);
+      const under = this.#tree.wantedKids(node).filter(kid => {
+        if (!kid.goal) return false;
+        const [left, top, width] = kid.goal;
+        const height = (this.#layout.heightOf(kid) * width) / this.#layout.width;
         return x >= left && y >= top && x <= left + width && y <= top + height;
       });
       // A long card that is read lies over those below it.
-      const kid = under.find(({ unrolled }) => unrolled) ?? under[0];
+      const kid = under.find(({ unrolled, reach }) => unrolled || reach) ?? under[0];
       if (!kid || (isRead && this.scale / this.scaleOf(kid) <= 0.62)) return node;
       node = kid;
     }
@@ -207,7 +217,7 @@ export class Camera {
     }
     if (this.#isStill || !(length > 1e-4)) Object.assign(this, end);
     else {
-      const duration = clamp(420, length * 620, 2300);
+      const duration = clamp(480, length * 640, 1900);
       this.#flight = { start: performance.now(), duration, length, at, end, regionWidth: region.width };
     }
   }
@@ -281,8 +291,7 @@ export class Camera {
       this.#flight = null;
       return;
     }
-    const eased = time < 0.5 ? 2 * time * time : 1 - (2 - 2 * time) ** 2 / 2;
-    const [x, y, width] = at(eased * length);
+    const [x, y, width] = at(spring(time) * length);
     Object.assign(this, { x, y, scale: regionWidth / width });
   }
 
@@ -314,4 +323,10 @@ export class Camera {
   get #farthest(): number {
     return this.scaleOf(this.#tree.root) * 0.9;
   }
+}
+
+/** From 0 to 1, as a spring that does not swing: it leaves at once, and lands softly. */
+function spring(time: number): number {
+  const at = (x: number) => 1 - (1 + SPRING * x) * Math.exp(-SPRING * x);
+  return at(time) / at(1);
 }

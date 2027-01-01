@@ -80,7 +80,16 @@ export class Layout {
 
   /** How much of its paper is seen, in its own units. */
   heightOf(node: Node): number {
-    return mix(this.height, node.length, node.unrolled);
+    return Math.max(node.reach, mix(this.height, node.length, node.unrolled));
+  }
+
+  /** The papers around a card that unrolls get longer with it. */
+  reachFor(node: Node) {
+    for (let inner = node; inner.up && inner.box; inner = inner.up) {
+      const [, top, width] = inner.box;
+      const end = top + (this.heightOf(inner) * width) / this.width + END;
+      if (end > this.height) inner.up.reach = Math.max(inner.up.reach, end);
+    }
   }
 
   /** The cards that its drawing shows somewhere, each once. */
@@ -178,7 +187,10 @@ export class Layout {
   /** The room of the title seen from far: beside or above what the card shows, or all of it when it shows nothing. */
   #fromFar(node: Node, kids: Node[]) {
     const [left, top] = this.isTall ? [50, 44] : [60, 52];
-    const areas = kids.flatMap(({ box }) => (box && box[1] < this.height ? [[box[0], box[1]]] : []));
+    const areas = kids.flatMap(({ box, row }) => {
+      const y = Math.min(box?.[1] ?? Infinity, row?.[1] ?? Infinity);
+      return box && y < this.height ? [[box[0], y]] : [];
+    });
     if (node.drawingArea) areas.push(node.drawingArea);
     // A card that has a sentence is known by it. Without one, or in a list, its words are its picture.
     node.isText = !areas.length && !!node.bodyArea && (!node.card.summary.html || !!node.row);

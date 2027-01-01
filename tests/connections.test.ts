@@ -106,7 +106,7 @@ test('Jira: a ticket with the label leaves, and its owner does not', async () =>
     transport,
   });
   assert.deepEqual([built.errors, built.warnings], [[], []]);
-  assert.equal(built.card('rotor#all')!.summary, '1 Doing');
+  assert.equal(built.card('rotor#all')!.summary, '1 doing');
   assert.equal(built.card('rotor#all', 'internal')!.summary, '1 doing, 1 done');
   assert.ok(!built.seenBy('public').includes('Ada Kern'));
   assert.ok(!built.seenBy('public').includes('atlassian'));

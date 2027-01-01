@@ -54,6 +54,8 @@ export interface Node {
   /** How long its paper is. A long one is seen whole only by who reads it: `unrolled` goes from 0 to 1. */
   length: number;
   unrolled: number;
+  /** How far its paper goes for a long card in it that is unrolled. */
+  reach: number;
   /** How its drawing shows its cards. */
   mode: 'none' | 'places' | 'points';
 }
@@ -109,6 +111,7 @@ export class Tree {
       isBodyLast: false,
       length: 0,
       unrolled: 0,
+      reach: 0,
       mode: 'none',
     };
     this.nodes.push(node);
