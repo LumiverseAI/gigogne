@@ -29,6 +29,10 @@ const WRITING_MOVING = 4;
 const WRITING_STILL = 8;
 /** What is written before the eyes of the reader comes in this many seconds. */
 const APPEAR = 0.18;
+/** A card feels the mouse from so many pixels around it. */
+const REACH = 60;
+/** How strongly it comes towards it: by 8 pixels at most. */
+const PULL = 20;
 /** The words from far leave their place to those from near, or the contrary, in this many. */
 const TURN = 0.24;
 
@@ -38,7 +42,7 @@ interface Around {
   nearness: number;
   /** One reads it. */
   isNear: boolean;
-  /** How far it floats from its place, in pixels. */
+  /** How far the mouse pulls it from its place, in pixels. */
   shift: [x: number, y: number];
 }
 
@@ -62,9 +66,10 @@ export class Cards {
   language = '';
   /** Words are missing on the screen, or still coming. */
   isWriting = false;
-  /** Where the mouse is, in shares of the screen: the cards move a little away from it, and take their time. */
-  mouse: [number, number] = [0.5, 0.5];
-  readonly #push: [number, number] = [0.5, 0.5];
+  /** Where the mouse is, in pixels; null while there is none. */
+  mouse: [number, number] | null = null;
+  /** The mouse as the cards feel it: they take their time to follow, and to go back once it has left. */
+  readonly #hand = { x: 0, y: 0, force: 0 };
 
   constructor(
     tree: Tree,
@@ -348,13 +353,12 @@ export class Cards {
 
   // ------------------------------------------------------------------------------------------ one image
 
-  paint(here: Node, time: number, seconds: number, isMoving: boolean) {
+  paint(here: Node, seconds: number, isMoving: boolean) {
     this.#seconds = seconds;
     this.isWriting = false;
     this.#missing = [];
-    for (const i of [0, 1] as const)
-      this.#push[i] = mix(this.#push[i], this.mouse[i], 1 - Math.exp(-seconds * 6));
-    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here, time);
+    this.#followMouse(seconds);
+    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here);
     this.#paintLines(here);
     // Who wants no movement sees none that a long image could stop.
     this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
@@ -406,7 +410,7 @@ export class Cards {
     }
   }
 
-  #paint(node: Node, around: Around, here: Node, time: number) {
+  #paint(node: Node, around: Around, here: Node) {
     const { scale, region } = this.#camera;
     const [left, top, width] = node.place!;
     const w = width * scale;
@@ -418,14 +422,15 @@ export class Cards {
     const isRoot = node === this.#tree.root;
     const nearness = isRoot ? 1 : smooth(0.42, 0.8, size);
     // Seen in a card that is itself far, it is a part of a picture, and moves with it.
-    const own = this.#float(node, nearness, w, time);
+    const atX = (left - this.#camera.x) * scale + region.x + region.width / 2;
+    const atY = (top - this.#camera.y) * scale + region.y + region.height / 2;
+    const own = this.#pulled(atX, atY, w, h, nearness);
     // By whole pixels: its letters would else tremble. Not with a layer for each card, as `will-change` gives:
     // the browser keeps it as big as the card is on its own, and a phone has no memory for a map of them.
     const [dx, dy] = ([0, 1] as const).map(
       i => around.shift[i] + Math.round(own[i] * around.nearness * devicePixelRatio) / devicePixelRatio,
     ) as [number, number];
-    const x = (left - this.#camera.x) * scale + region.x + region.width / 2 + dx;
-    const y = (top - this.#camera.y) * scale + region.y + region.height / 2 + dy;
+    const [x, y] = [atX + dx, atY + dy];
 
     const isOut = x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0;
     node.seen = this.#turned(isOut ? undefined : node.seen, w > SMALLEST);
@@ -482,7 +487,7 @@ export class Cards {
         isNear: !!view.isNear,
         shift: [dx, dy],
       };
-      if (inside.opacity > 0.02 && kid.goal) this.#paint(kid, inside, here, time);
+      if (inside.opacity > 0.02 && kid.goal) this.#paint(kid, inside, here);
       else this.hide(kid);
     }
   }
@@ -508,17 +513,30 @@ export class Cards {
       (view.rows.children[i] as HTMLElement).hidden = !!end && row![1] + row![3] > end - 25;
   }
 
-  /** A card that nobody reads floats a little, each in its own way. */
-  #float(node: Node, nearness: number, width: number, time: number): [number, number] {
+  #followMouse(seconds: number) {
+    const hand = this.#hand;
+    const share = 1 - Math.exp(-seconds * 10);
+    if (this.mouse) {
+      // It comes in where it is: it crosses nothing on its way there.
+      const way = hand.force < 0.01 ? 1 : share;
+      hand.x = mix(hand.x, this.mouse[0], way);
+      hand.y = mix(hand.y, this.mouse[1], way);
+    }
+    hand.force = mix(hand.force, this.mouse ? 1 : 0, share);
+  }
+
+  /**
+   * A card seen from far comes a little towards the mouse, when it is over it or beside it. Nothing else moves: with a
+   * mouse at rest, the map is a picture.
+   */
+  #pulled(x: number, y: number, width: number, height: number, nearness: number): [number, number] {
     if (this.#isStill || nearness === 1) return [0, 0];
-    const seed = seedOf(node.card.address);
-    const share = (1 - nearness) * Math.min(1, width / 160);
-    const depth = 0.6 + seed;
-    const [mx, my] = this.#push;
-    return [
-      share * (Math.cos(time * 0.4 + seed * 12.56) * 1.5 - (mx - 0.5) * 12 * depth),
-      share * (Math.sin(time * 0.5 + seed * 6.28) * 3 - (my - 0.5) * 9 * depth),
-    ];
+    const right = (this.#hand.x - x - width / 2) / (width / 2 + REACH);
+    const down = (this.#hand.y - y - height / 2) / (height / 2 + REACH);
+    // None in the middle of the card, the most near its edge, none again further away.
+    const pull = PULL * Math.max(0, 1 - right ** 2 - down ** 2);
+    const share = pull * this.#hand.force * (1 - nearness) * Math.min(1, width / 160);
+    return [right * share, down * share];
   }
 
   /** Between far and near, the title goes from one place to the other, and the rest appears. */
@@ -703,11 +721,4 @@ function stackRows(table: HTMLTableElement) {
   table.classList.add('stacked');
   for (const row of rows)
     for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head!.cells[i]?.textContent ?? '';
-}
-
-/** Between 0 and 1, and always the same for a card. */
-function seedOf(address: string): number {
-  let hash = 7;
-  for (let i = 0; i < address.length; ++i) hash = (hash * 31 + address.charCodeAt(i)) | 0;
-  return (hash >>> 0) / 2 ** 32;
 }

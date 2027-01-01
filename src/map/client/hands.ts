@@ -14,7 +14,8 @@ export interface Wishes {
   beside(step: 1 | -1): void;
   whole(): void;
   search(): void;
-  mouse(x: number, y: number): void;
+  /** Where the mouse is now, in pixels; null when it left the page. */
+  mouse(at: [number, number] | null): void;
 }
 
 /** A finger that moves less than this, in pixels, is a click. */
@@ -78,10 +79,10 @@ export class Hands {
       this.#camera.stopPage();
     });
     addEventListener('pointermove', event => {
-      if (event.pointerType === 'mouse')
-        this.#wishes.mouse(event.clientX / innerWidth, event.clientY / innerHeight);
+      if (event.pointerType === 'mouse') this.#wishes.mouse([event.clientX, event.clientY]);
       this.#move(event.pointerId, [event.clientX, event.clientY], event.timeStamp);
     });
+    document.documentElement.addEventListener('pointerleave', () => this.#wishes.mouse(null));
     const lift = (event: PointerEvent) => {
       this.#fingers.delete(event.pointerId);
       this.#grip = null;

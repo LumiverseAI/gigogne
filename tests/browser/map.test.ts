@@ -513,24 +513,67 @@ describe('a reader', { concurrency: 3 }, () => {
             .map(card => ({
               colour: getComputedStyle(card).getPropertyValue('-webkit-tap-highlight-color'),
               x: card.getBoundingClientRect().x,
+              y: card.getBoundingClientRect().y,
             })),
         );
       const pushed = async (pointerType: string) => {
         const before = await cards();
-        await page.evaluate(type => {
-          dispatchEvent(new PointerEvent('pointermove', { pointerType: type, clientX: 0, clientY: 0 }));
-        }, pointerType);
+        await page.evaluate(
+          ([type, x, y]) => {
+            dispatchEvent(new PointerEvent('pointermove', { pointerType: type, clientX: x, clientY: y }));
+          },
+          [pointerType, before[0]!.x + 10, before[0]!.y + 40] as const,
+        );
         await page.waitForTimeout(1200);
         const after = await cards();
         return Math.max(...after.map(({ x }, i) => Math.abs(x - before[i]!.x)));
       };
       for (const { colour } of await cards()) assert.equal(colour, 'rgba(0, 0, 0, 0)');
-      // The cards float by a pixel or two, and the mouse pushes them further.
       const [finger, mouse] = [await pushed('touch'), await pushed('mouse')];
-      assert.ok(finger < 2.5 && mouse > finger + 2, `a finger: ${finger} pixels, the mouse: ${mouse}`);
+      assert.ok(finger === 0 && mouse > 2, `a finger: ${finger} pixels, the mouse: ${mouse}`);
     },
     { hasTouch: true },
   );
+
+  read('a card comes towards the mouse, and nothing moves while the mouse rests', async page => {
+    const places = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.card.top')].map(card => {
+          const { x, y, width, height } = card.getBoundingClientRect();
+          return { x, y, width, height };
+        }),
+      );
+    // Images are counted, not time: a slow machine draws few of them.
+    const images = (count: number) =>
+      page.evaluate(
+        most =>
+          new Promise<number>(done => {
+            const seen = new Set<string>();
+            let left = most;
+            const look = () => {
+              const cards = [...document.querySelectorAll('.card')] as HTMLElement[];
+              seen.add(cards.map(card => card.style.transform).join(' '));
+              if (--left) requestAnimationFrame(look);
+              else done(seen.size);
+            };
+            look();
+          }),
+        count,
+      );
+    assert.equal(await images(60), 1, 'without a mouse');
+    const before = await places();
+    const first = before[0]!;
+    await page.mouse.move(first.x + first.width * 0.1, first.y + first.height * 0.5);
+    await page.waitForTimeout(1500);
+    assert.equal(await images(60), 1, 'with a mouse at rest');
+    const after = await places();
+    const moves = after.map(({ x }, i) => x - before[i]!.x);
+    assert.ok(moves[0]! < -2 && moves[0]! > -9, `it comes towards the mouse: ${moves[0]} pixels`);
+    assert.equal(moves.filter(Boolean).length, 1, `the others stay: ${moves}`);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(1500);
+    assert.deepEqual(await places(), before, 'and it goes back');
+  });
 
   read(
     'who wants no movement gets none',

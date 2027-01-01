@@ -79,8 +79,8 @@ class App {
       beside: step => this.#goBeside(step),
       whole: () => this.#go(this.#tree.root),
       search: () => this.#finder.focus(),
-      mouse: (x, y) => {
-        this.#cards.mouse = [x, y];
+      mouse: at => {
+        this.#cards.mouse = at;
       },
     });
 
@@ -275,7 +275,7 @@ class App {
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
     const isMoving = this.#unroll(seconds) || this.#camera.isMoving || this.#settling > 0;
-    this.#cards.paint(this.#here, now / 1000, seconds, isMoving);
+    this.#cards.paint(this.#here, seconds, isMoving);
     this.#wakeDrawing();
     this.#paintBar();
     if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);

@@ -163,7 +163,7 @@ export class Drawings {
 
   /** An extension may draw with a film too: that one is its own. */
   get #film(): HTMLVideoElement | null {
-    if (!this.#living?.node.card.drawing!.picture) return null;
+    if (!this.#living?.node.card.drawing?.picture) return null;
     return this.#living.view.near.querySelector('video');
   }
 

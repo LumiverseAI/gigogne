@@ -108,6 +108,7 @@ noscript {
     0 44px 110px #0000002e;
   contain: layout style;
   cursor: pointer;
+  transition: box-shadow 0.2s;
 }
 /* On a phone, the card one touched last would stay so. */
 @media (hover: hover) {
