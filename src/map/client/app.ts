@@ -34,6 +34,8 @@ class App {
   readonly #isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** The card that the reader reads, and the step of its drawing. */
   #here: Node;
+  /** The one they go to. */
+  #goal: Node;
   #step: Node | null = null;
   /** From 1 to 0 while the cards go to their new places. */
   #settling = 0;
@@ -44,7 +46,7 @@ class App {
     this.#data = data;
     this.#words = wordsIn(data.language);
     this.#tree = new Tree(data);
-    this.#here = this.#tree.root;
+    this.#here = this.#goal = this.#tree.root;
     this.#layout = new Layout(this.#tree);
     this.#camera = new Camera(this.#tree, this.#layout, () => this.#region(), this.#isStill);
     this.#drawings = new Drawings(modules, this.#tree, this.#layout, this.#isStill);
@@ -120,6 +122,7 @@ class App {
   #go(wanted: Node, isWritten = true) {
     const node = wanted.twin ?? wanted;
     let isNew = false;
+    this.#goal = node;
     for (const around of this.#tree.pathTo(node)) {
       if (this.#tree.showAnyway(around)) isNew = true;
       if (this.#drawings.isProbed(around)) continue;
@@ -127,6 +130,7 @@ class App {
       isNew = true;
     }
     if (isNew || !node.goal) this.#arrange();
+    for (const around of this.#tree.pathTo(node)) this.#cards.prepare(around);
     if (isWritten && location.hash !== hashOf(node)) this.#writeAddress(node, 'pushState');
 
     if (this.#step) this.#cards.viewOf(this.#step).element.classList.remove('at');
@@ -206,6 +210,7 @@ class App {
   /** The reader is in another card. */
   #arrive(node: Node) {
     this.#here = node;
+    this.#camera.page = node;
     const path = this.#tree.pathTo(node);
     byId('path').innerHTML = path
       .map((n, i) => {
@@ -214,6 +219,8 @@ class App {
         return `<a href="${escapeHtml(hashOf(n))}">${title}</a>`;
       })
       .join('<span aria-hidden="true">›</span>');
+    // On a small screen the end of the path is what one needs.
+    byId('path').scrollLeft = 1e4;
     document.title = node.up ? `${node.card.title} · ${this.#data.title}` : this.#data.title;
     if (node.up) byId('hint').classList.add('gone');
 
@@ -237,6 +244,7 @@ class App {
     if (this.#drawings.hasMoved && !this.#camera.isFlying) this.#arrange();
     this.#camera.step(now, seconds);
     this.#settle(seconds);
+    const isRolling = this.#unroll(seconds);
     this.#cards.paint(this.#here, now / 1000);
     this.#wakeDrawing();
 
@@ -245,10 +253,32 @@ class App {
       this.#arrive(here);
       if (!this.#camera.isFlying && !this.#finder.isOpen) this.#keepAddress();
     }
-    const isMoving = this.#camera.isMoving || this.#settling > 0;
+    this.#paintBar();
+    const isMoving = this.#camera.isMoving || this.#settling > 0 || isRolling;
     if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead();
     // For who watches the page from outside: a test, or a program that takes pictures.
     Object.assign(byId('map').dataset, { here: this.#here.card.address, moving: String(isMoving) });
+  }
+
+  /** The long cards that the reader is in, or goes to, show all their paper. */
+  #unroll(seconds: number): boolean {
+    const read = this.#tree.pathTo(this.#here);
+    const goal = this.#camera.isFlying ? this.#tree.pathTo(this.#goal) : [];
+    return this.#cards.unroll([...read, ...goal], seconds);
+  }
+
+  /** Where one is on a page that is longer than the map. */
+  #paintBar() {
+    const { style } = byId('bar');
+    const seen = this.#camera.pageSeen;
+    style.opacity = seen ? '1' : '0';
+    // On a phone the buttons leave the words alone, but for the beginning and the end of the page.
+    byId('zoom').classList.toggle('aside', !!seen && seen[0] > 0.01 && seen[1] < 0.99);
+    if (!seen) return;
+    const { y, height } = this.#camera.region;
+    const [from, to] = seen;
+    style.transform = `translateY(${y + from * height}px)`;
+    style.height = `${(to - from) * height}px`;
   }
 
   /** The cards go to their new places. */

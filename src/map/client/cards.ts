@@ -6,7 +6,7 @@ import { byId, newElement } from './dom.ts';
 import type { Drawings } from './drawings.ts';
 import type { Layout } from './layout.ts';
 import { clamp, mix, smooth } from './math.ts';
-import type { Node, Tree } from './tree.ts';
+import { hashOf, type Node, type Tree } from './tree.ts';
 import { View } from './view.ts';
 import type { MapWords } from './words.ts';
 
@@ -14,10 +14,13 @@ import type { MapWords } from './words.ts';
 const SMALLEST = 12;
 /** Under this one it is only paper: nobody would read its words. */
 const SMALLEST_READ = 40;
-/** The letters of a long text, in the units of a card: one zooms to read them, and nothing leaves the paper. */
-const SMALLEST_LETTERS = 6;
-/** Under this size the title gives some of its room to the words below it. */
-const EASY_LETTERS = 15;
+/** A title of more letters than this is written smaller, and one of more than the second, smaller again. */
+const LONG_TITLES = [44, 90] as const;
+const LONG_SENTENCE = 170;
+/** The size of code beside words, from the one we want to the least: then its lines are cut. */
+const CODE_SIZES = [0.8, 0.7, 0.62];
+/** In a table of more columns, on a phone, each row is a small list. */
+const MOST_COLUMNS = 3;
 /** So many cards are made before anybody sees them, and no more: the others are made when one comes to them. */
 const MADE_AHEAD = 900;
 
@@ -43,6 +46,7 @@ export class Cards {
   readonly #drawings: Drawings;
   readonly #words: MapWords;
   readonly #isStill: boolean;
+  readonly #unrolled = new Set<Node>();
   #next = 0;
   /** Where the mouse is, in shares of the screen: the cards move a little away from it. */
   mouse: [number, number] = [0.5, 0.5];
@@ -79,10 +83,33 @@ export class Cards {
     const { element, enter } = view;
     element.classList.add(node.paper, ...(node.card.look ? [node.card.look] : []));
     if (node.color) element.style.setProperty('--card-color', `light-dark(${node.color})`);
-    element.style.zIndex = String(node.depth * 2);
     enter.ariaLabel = `${this.#words.enter}: ${node.card.title}. ${node.card.summary.text}`;
     this.#map.append(element);
     return view;
+  }
+
+  /** Writes a card before one goes there: then only does one know where its cards are. */
+  prepare(node: Node) {
+    if (node.goal && !this.#views.get(node)?.isFilled) this.#fill(node);
+  }
+
+  /**
+   * A long card shows the beginning of its paper, as any card. It unrolls for who reads it, or who goes to a card in
+   * it, and rolls up behind them. Returns whether one of them still moves.
+   */
+  unroll(read: Node[], seconds: number): boolean {
+    for (const node of read) if (node.length > this.#layout.height) this.#unrolled.add(node);
+    let isMoving = false;
+    for (const node of this.#unrolled) {
+      const isRead =
+        !!node.goal && read.includes(node) && this.#camera.scale / this.#camera.scaleOf(node) > 0.5;
+      const goal = isRead ? 1 : 0;
+      const step = this.#isStill ? 1 : seconds * 5;
+      node.unrolled = goal ? Math.min(1, node.unrolled + step) : Math.max(0, node.unrolled - step);
+      if (!node.unrolled && !read.includes(node)) this.#unrolled.delete(node);
+      if (node.unrolled !== goal) isMoving = true;
+    }
+    return isMoving;
   }
 
   /** The words are written again, for the places the cards now have. */
@@ -102,22 +129,26 @@ export class Cards {
     if (!this.#drawings.isProbed(node)) this.#drawings.probe(node, view);
     view.forget();
     view.isFilled = true;
+    // A browser measures only what is on the page.
+    const { display, opacity } = view.element.style;
+    if (display) Object.assign(view.element.style, { display: '', opacity: '0' });
     this.#writeHead(node, view);
     this.#writeBody(node, view);
     const aside = this.#tree.asideIn(node).length;
     view.more.hidden = !aside;
     view.more.textContent = `${aside} ${this.#words.more}`;
 
-    const height = view.head.offsetHeight;
-    this.#sizeFromNear(node, view, height);
-    const { headScale } = node;
-    for (const share of [1, 0.8, 0.62]) {
-      node.headScale = headScale * share;
-      if (this.#sizeBody(node, view, height) >= EASY_LETTERS) break;
+    // The words may go elsewhere once one knows how long they are, and then have another width.
+    for (let tries = 0; tries < 4; ++tries) {
+      view.head.style.width = `${node.headWidth}px`;
+      const headHeight = view.head.offsetHeight * node.headScale;
+      if (!this.#layout.measured(node, headHeight, this.#sizeBody(node, view))) break;
     }
+    this.#writeRows(node, view);
     this.#sizeFromFar(node, view);
     view.picture.style.display = node.drawingArea ? '' : 'none';
     if (node.drawingArea) this.#drawings.picture(node, view);
+    if (display) Object.assign(view.element.style, { display, opacity });
     return view;
   }
 
@@ -134,12 +165,15 @@ export class Cards {
     // A name of code may be cut at its joints.
     const title = escapeHtml(card.title).replace(/([:_.])(?=\w)|([a-z])(?=[A-Z])/g, '$&<wbr>');
     const isCode = !/\s/.test(card.title) && /[_:(]/.test(card.title);
-    view.head.style.width = `${node.headWidth}px`;
+    const size = ['', 'long', 'longer'][LONG_TITLES.filter(letters => card.title.length > letters).length];
+    const look = [isCode && 'code', size].filter(Boolean).join(' ');
     view.head.innerHTML = [
       farSign,
       hasTag ? `<p class="tag">${tag.filter(Boolean).join('')}</p>` : '',
-      `<h2${isCode ? ' class="code"' : ''}>${title}</h2>`,
-      card.summary.html ? `<p class="lead">${card.summary.html}</p>` : '',
+      `<h2${look && ` class="${look}"`}>${title}</h2>`,
+      card.summary.html
+        ? `<p class="lead${card.summary.text.length > LONG_SENTENCE ? ' long' : ''}">${card.summary.html}</p>`
+        : '',
     ].join('');
     view.title = view.head.querySelector('h2');
     view.lead = view.head.querySelector('.lead');
@@ -152,9 +186,31 @@ export class Cards {
     view.body.innerHTML = body.html;
     for (const button of view.body.querySelectorAll('.copy')) button.textContent = this.#words.copy;
     for (const link of view.body.querySelectorAll('.open')) link.textContent = this.#words.open;
+    if (this.#layout.isTall) for (const table of view.body.querySelectorAll('table')) stackRows(table);
     if (!brought || node.up?.card.brought) return;
-    const line = newElement('p', brought.isOld ? 'brought old' : 'brought', view.body);
+    const foot = view.body.querySelector<HTMLElement>('.foot') ?? newElement('p', 'foot', view.body);
+    const line = newElement('span', brought.isOld ? 'brought old' : 'brought', foot);
     line.textContent = `${brought.isOld ? this.#words.isOld : this.#words.readOn} ${brought.day}`;
+  }
+
+  /** The title of each card of a list, its state and its sentence, beside it. The card itself is the button. */
+  #writeRows(node: Node, view: View) {
+    const { title, says, titleLines, saysLines } = this.#layout.list;
+    const rows = node.kids.flatMap(kid => {
+      if (!kid.row) return [];
+      const [left, top, width, height] = kid.row;
+      const { state, summary } = kid.card;
+      const place = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+      const isAlert = state?.sign === 'alert' ? ' class="alert"' : '';
+      const sign = state
+        ? `<em${isAlert}><i class="sign ${escapeHtml(state.sign)}"></i>${escapeHtml(state.label)}</em> `
+        : '';
+      const said = sign || summary.text ? `<span>${sign}${escapeHtml(summary.text)}</span>` : '';
+      const address = escapeHtml(hashOf(kid));
+      return `<a href="${address}" tabindex="-1" style="${place}"><b>${escapeHtml(kid.card.title)}</b>${said}</a>`;
+    });
+    view.rows.innerHTML = rows.join('');
+    view.rows.style.cssText = `font-size:${says}px;--title:${title}px;--title-lines:${titleLines};--says-lines:${saysLines}`;
   }
 
   /**
@@ -190,35 +246,22 @@ export class Cards {
     view.farWidth = width / view.farScale;
   }
 
-  #sizeFromNear(node: Node, view: View, height: number) {
-    const { height: H, isTall } = this.#layout;
-    if (node.headScale === 1.9) node.headScale = Math.min(1.9, (H - 130) / height);
-    view.headX = isTall ? 50 : 60;
-    view.headY = 50;
-  }
-
-  /** The words are as big as their room allows. Returns the size of their letters: any, when the title takes no room. */
-  #sizeBody(node: Node, view: View, headHeight: number): number {
+  /** The words are as big as their room allows, and never too small to be read. Returns how much they take. */
+  #sizeBody(node: Node, view: View): number {
     const { style } = view.body;
     style.display = node.bodyArea ? '' : 'none';
-    if (!node.bodyArea) return Infinity;
-    const { height: H, isTall } = this.#layout;
-    const [left, wantedTop, width, height] = node.bodyArea;
-    const belowHead = view.headY + headHeight * node.headScale + 26;
-    const top = !wantedTop || isTall ? Math.max(wantedTop, belowHead) : wantedTop;
-    const last = H - 50 - (view.more.hidden ? 0 : 90);
-    const bottom = !height ? last : isTall ? height : top + height;
-    const isShared = !view.more.hidden || !!node.card.drawing || !!this.#tree.wantedKids(node).length;
+    style.maxHeight = '';
+    if (!node.bodyArea) return 0;
+    const { letters: least, isTall } = this.#layout;
+    const [left, top, width, height] = node.bodyArea;
     Object.assign(style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
-    const code = [...view.body.querySelectorAll('pre')];
-    let size = isTall || !isShared ? 36 : 27;
-    for (; size >= SMALLEST_LETTERS; --size) {
+    const isAlone = !node.card.drawing && !this.#tree.wantedKids(node).length;
+    const most = isAlone ? (isTall ? 38 : 36) : isTall ? least : 27;
+    for (let size = most; ; --size) {
       style.fontSize = `${size}px`;
-      const fits =
-        view.body.offsetHeight <= bottom - top && code.every(c => c.scrollWidth <= c.clientWidth + 1);
-      if (fits) break;
+      for (const code of view.body.querySelectorAll('pre')) sizeCode(code);
+      if (size <= least || view.body.offsetHeight <= height) return view.body.offsetHeight;
     }
-    return wantedTop && !isTall ? Infinity : size;
   }
 
   // ------------------------------------------------------------------------------------------ one image
@@ -246,7 +289,10 @@ export class Cards {
     const { scale, region } = this.#camera;
     const [left, top, width] = node.place!;
     const w = width * scale;
-    const h = this.#layout.tallness(w);
+    const unit = w / this.#layout.width;
+    const paper = this.#layout.heightOf(node);
+    const isCut = node.unrolled < 1 && node.length > this.#layout.height;
+    const h = paper * unit;
     /** 1 when the card fills the map. */
     const size = scale / this.#camera.scaleOf(node);
     const isRoot = node === this.#tree.root;
@@ -272,10 +318,10 @@ export class Cards {
     if (!view.isFilled && w > SMALLEST_READ) view = this.#fill(node);
     view.isLit = true;
     view.screen = [x, y, w, h];
-    const unit = w / this.#layout.width;
     Object.assign(view.element.style, {
       width: `${this.#layout.width}px`,
-      height: `${this.#layout.height}px`,
+      height: `${paper}px`,
+      zIndex: String(node.depth * 4 + (node.unrolled ? 2 : 0)),
       transform: `translate(${x}px,${y}px) scale(${unit})`,
       opacity: String(opacity),
     });
@@ -286,13 +332,29 @@ export class Cards {
       if (Math.abs(nearness - view.nearness) > 0.001) this.#comeNear(node, view, nearness);
       if (node.drawingArea) this.#paintDrawing(node, view, size);
       this.#paintWords(node, view, size, unit);
+      this.#cutPaper(node, view, isCut ? paper : 0);
     }
 
     const shown = isRoot || node.isPicture ? 1 : smooth(0.45, 0.85, size);
-    const inside: Around = { opacity: opacity * shown, nearness, shift: [dx, dy] };
-    for (const kid of node.kids)
-      if (shown > 0.02 && kid.goal) this.#paint(kid, inside, here, time);
+    for (const kid of node.kids) {
+      // What is further down than the paper goes is not there yet.
+      const end = kid.box ? kid.box[1] + this.#layout.tallness(kid.box[2]) : 0;
+      const isThere = isCut ? smooth(10, 40, paper - end) : 1;
+      const inside: Around = { opacity: opacity * shown * isThere, nearness, shift: [dx, dy] };
+      if (inside.opacity > 0.02 && kid.goal) this.#paint(kid, inside, here, time);
       else this.hide(kid);
+    }
+  }
+
+  /** Nothing goes over the end of the paper. `end`: 0 when all of it is there. */
+  #cutPaper(node: Node, view: View, end: number) {
+    if (view.end === end) return;
+    view.end = end;
+    view.element.classList.toggle('cut', !!end);
+    view.body.style.maxHeight = end ? `${Math.max(0, end - 40 - (node.bodyArea?.[1] ?? 0))}px` : '';
+    const rows = node.kids.filter(kid => kid.row);
+    for (const [i, { row }] of rows.entries())
+      (view.rows.children[i] as HTMLElement).hidden = !!end && row![1] + row![3] > end - 25;
   }
 
   /** A card that nobody reads floats a little, each in its own way. */
@@ -313,12 +375,12 @@ export class Cards {
     view.nearness = nearness;
     const [left, top] = node.farArea;
     view.scale = mix(view.farScale, node.headScale, nearness);
-    const x = mix(left, view.headX, nearness);
-    const y = mix(top - view.lift * view.farScale, view.headY, nearness);
+    const x = mix(left, this.#layout.isTall ? 50 : 60, nearness);
+    const y = mix(top - view.lift * view.farScale, 50, nearness);
     view.head.style.transform = `translate(${x}px,${y}px) scale(${view.scale})`;
     view.head.style.width = `${nearness < TURN ? view.farWidth : node.headWidth}px`;
     const isRead = smooth(0.55, 1, nearness) > 0.6;
-    for (const part of [view.body, view.more]) part.style.pointerEvents = isRead ? '' : 'none';
+    for (const part of [view.body, view.rows, view.more]) part.style.pointerEvents = isRead ? '' : 'none';
     view.enter.style.display = nearness > 0.5 ? 'none' : '';
   }
 
@@ -346,13 +408,18 @@ export class Cards {
     view.setOpacity(view.sign, 1 - smooth(0, 0.4, tag));
     // Its lines are cut elsewhere from far and from near: the change is made while nobody sees it.
     const turning = node.up ? smooth(0, 0.1, Math.abs(view.nearness - TURN)) : 1;
-    view.setOpacity(view.head, around * turning * smooth(4, 7, 62 * pixel));
+    // In a list its title is beside it already.
+    const isSaid = node.row ? smooth(0.1, TURN, view.nearness) : 1;
+    view.setOpacity(view.head, around * turning * isSaid * smooth(4, 7, 62 * pixel));
     const rest = smooth(0.55, 1, view.nearness);
-    const isSeen = node.isPicture && node.isText ? smooth(70, 130, view.screen[2]) : 0;
+    const [least, easy] = node.row ? [24, 40] : [70, 130];
+    const isSeen = node.isPicture && node.isText ? smooth(least, easy, view.screen[2]) : 0;
     view.setOpacity(view.body, around * Math.max(rest, isSeen));
+    const isList = node.isPicture ? smooth(70, 130, view.screen[2]) : 0;
+    view.setOpacity(view.rows, around * Math.max(rest, isList));
     view.setOpacity(view.more, around * rest);
     const visibility = around < 0.01 ? 'hidden' : '';
-    for (const part of [view.head, view.body, view.picture])
+    for (const part of [view.head, view.body, view.rows, view.picture])
       if (part.style.visibility !== visibility) part.style.visibility = visibility;
   }
 
@@ -380,7 +447,7 @@ export class Cards {
     this.#lines.innerHTML = marks.join('');
     Object.assign(this.#lines.style, {
       opacity: String(opacity),
-      zIndex: String(node.depth * 2 + 1),
+      zIndex: String(node.depth * 4 + 3),
       color: getComputedStyle(view.element).color,
     });
   }
@@ -402,11 +469,7 @@ export class Cards {
         ++this.#next;
       const node = nodes[this.#next];
       if (!node || this.#next > MADE_AHEAD) return;
-      const { style } = this.viewOf(node).element;
-      const { display } = style;
-      Object.assign(style, { opacity: '0', display: '' });
       this.#fill(node);
-      style.display = display;
     }
   }
 }
@@ -416,6 +479,25 @@ function countDone({ kids }: Node): string {
   const states = kids.flatMap(kid => kid.card.state ?? []);
   if (states.length < 2 || states.length !== kids.length) return '';
   return `${states.filter(state => state.sign === 'full').length}/${states.length}`;
+}
+
+/** Its lines stay whole while its letters can be read. Then they go on under one another. */
+function sizeCode(code: HTMLElement) {
+  code.classList.remove('folded');
+  for (const size of CODE_SIZES) {
+    code.style.fontSize = `${size}em`;
+    if (code.scrollWidth <= code.clientWidth + 1) return;
+  }
+  code.classList.add('folded');
+}
+
+/** A table that is too wide for a phone: each value goes on a line of its own, after the name of its column. */
+function stackRows(table: HTMLTableElement) {
+  const [head, ...rows] = table.rows;
+  if (!head || head.cells.length <= MOST_COLUMNS) return;
+  table.classList.add('stacked');
+  for (const row of rows)
+    for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head.cells[i]?.textContent ?? '';
 }
 
 /** Between 0 and 1, and always the same for a card. */

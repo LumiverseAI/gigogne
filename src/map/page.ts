@@ -145,7 +145,7 @@ function bodyHtml({ body, fields, url }: ReleaseCard, language: string): string 
     return `<tr><th>${escapeHtml(label)}</th><td>${shown.join(', ')}</td></tr>`;
   });
   const table = rows.length ? `<table class="fields">${rows.join('')}</table>` : '';
-  const button = url ? `<a class="open" ${linkAttributes(url)}></a>` : '';
+  const button = url ? `<p class="foot"><a class="open" ${linkAttributes(url)}></a></p>` : '';
   return blockHtml(body) + table + button;
 }
 

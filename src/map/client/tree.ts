@@ -30,7 +30,9 @@ export interface Node {
   /** In the world: where it goes, and where it is now. */
   goal?: Place;
   place?: Place;
-  /** Inside the card: its words. A height of 0 is all the room that is left. */
+  /** Inside its parent: its title and what it says, beside it. Absent: it is not in a list. */
+  row?: Area;
+  /** Inside the card: its words. The height is what they may take before the paper gets longer. */
   bodyArea?: Area;
   /** Inside the card: its drawing. */
   drawingArea?: Area;
@@ -44,6 +46,14 @@ export interface Node {
   isTiny: boolean;
   headWidth: number;
   headScale: number;
+  /** What its head and its words take, once they are written: until then it is guessed. */
+  headHeight?: number;
+  bodyHeight?: number;
+  /** Its words had no room above its cards, or above its drawing: they are below. */
+  isBodyLast: boolean;
+  /** How long its paper is. A long one is seen whole only by who reads it: `unrolled` goes from 0 to 1. */
+  length: number;
+  unrolled: number;
   /** How its drawing shows its cards. */
   mode: 'none' | 'places' | 'points';
 }
@@ -96,6 +106,9 @@ export class Tree {
       isTiny: false,
       headWidth: 0,
       headScale: 1,
+      isBodyLast: false,
+      length: 0,
+      unrolled: 0,
       mode: 'none',
     };
     this.nodes.push(node);

@@ -153,7 +153,7 @@ export class Finisher {
     };
   }
 
-  /** What a card without a summary says from far, of the cards that this reader sees in it: "2 Doing, 5 Done". */
+  /** What a card without a summary says from far, of the cards that this reader sees in it: "2 doing, 5 done". */
   #count(cards: Viewed[]): string {
     const counts = new Map<string, number>();
     const rank = ({ draft, state }: Viewed) => Object.keys(draft.kind.kind.states ?? {}).indexOf(state!);
@@ -161,7 +161,10 @@ export class Finisher {
       const label = labelOf(card.state!, this.#language, card.draft.kind.extension === BASICS);
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    return [...counts].map(([label, n]) => `${n} ${label}`).join(', ');
+    // "OK" and "NaN" stay as they are.
+    const small = (label: string) =>
+      label.replace(/^\p{Lu}(?=\p{Ll}*(\s|$))/u, letter => letter.toLowerCase());
+    return [...counts].map(([label, n]) => `${n} ${small(label)}`).join(', ');
   }
 
   #asks(audience: string): Release['asks'] {

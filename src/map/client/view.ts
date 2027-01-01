@@ -6,6 +6,8 @@ export class View {
   readonly picture = newElement('div', 'picture', this.element);
   readonly head = newElement('div', 'head', this.element);
   readonly body = newElement('div', 'body', this.element);
+  /** The titles of its cards, when they are in a list. */
+  readonly rows = newElement('div', 'rows', this.element);
   readonly more = newElement('button', 'more', this.element);
   /** The whole card is a button from far: a click, or the keyboard, enters it. */
   readonly enter = newElement('button', 'enter', this.element);
@@ -31,9 +33,8 @@ export class View {
   farTag = 0;
   /** Without its tag, its title goes up by this. */
   lift = 0;
-  /** Seen from near: where its head is. */
-  headX = 0;
-  headY = 0;
+  /** Where its paper ends, when that is before its words do. */
+  end = 0;
   /** The scale of its head at this moment. */
   scale = 1;
 
@@ -47,6 +48,8 @@ export class View {
     this.more.type = 'button';
     this.enter.type = 'button';
     this.element.style.display = 'none';
+    // Each card says its title itself.
+    this.rows.ariaHidden = 'true';
   }
 
   /** Where its drawing is, seen from near. */
@@ -67,6 +70,7 @@ export class View {
   forget() {
     this.isFilled = false;
     this.nearness = -1;
+    this.end = -1;
     this.#styles.clear();
   }
 

@@ -107,7 +107,7 @@ test('Jira: a ticket with the label leaves, and its owner does not', async () =>
   });
   assert.deepEqual([built.errors, built.warnings], [[], []]);
   assert.equal(built.card('rotor#all')!.summary, '1 Doing');
-  assert.equal(built.card('rotor#all', 'internal')!.summary, '1 Doing, 1 Done');
+  assert.equal(built.card('rotor#all', 'internal')!.summary, '1 doing, 1 done');
   assert.ok(!built.seenBy('public').includes('Ada Kern'));
   assert.ok(!built.seenBy('public').includes('atlassian'));
 });

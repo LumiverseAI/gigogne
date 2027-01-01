@@ -1,6 +1,28 @@
 // Where each card is inside its parent, in the units of the parent; then in the world.
 import type { Area, Place } from './math.ts';
+import { mix } from './math.ts';
 import type { Node, Tree } from './tree.ts';
+
+/** Where the head of a card begins. */
+const HEAD_TOP = 50;
+/** The paper goes on this much after the last thing on it. */
+const END = 50;
+/** So many cards are easier to read one under the other, each with its title beside it. */
+const MANY = { tall: 6, wide: 9 };
+/** On a phone, the least width of a card whose title is read from its parent, and an easy one. */
+const LEAST_WIDE = 200;
+const EASY_WIDE = 300;
+/** Words so long that a card gives them more room than its cards: a screen of them. */
+const LONG_WORDS = 700;
+
+/** A list, in the units of a card: `card` is how wide each card is, and the letters beside it. */
+const LIST = {
+  tall: { card: 86, gap: 32, title: 34, says: 29, titleLines: 3, saysLines: 2 },
+  wide: { card: 118, gap: 24, title: 25, says: 20, titleLines: 2, saysLines: 1 },
+};
+/** How wide a letter is, in shares of its size. */
+const LETTER = 0.5;
+const LINE = 1.25;
 
 export class Layout {
   /** The size of a card, in its own units. */
@@ -14,10 +36,22 @@ export class Layout {
     this.#tree = tree;
   }
 
+  /** The smallest letters that one reads without coming nearer, in the units of a card. */
+  get letters(): number {
+    return this.isTall ? 32 : 21;
+  }
+  get list() {
+    return this.isTall ? LIST.tall : LIST.wide;
+  }
+
   /** Gives every card its place. The cards then move to it, or are there at once. */
   arrange(screenWidth: number, atOnce: boolean) {
-    this.isTall = screenWidth < 760;
-    [this.width, this.height] = this.isTall ? [800, 1240] : [1600, 1000];
+    const isTall = screenWidth < 760;
+    if (isTall !== this.isTall)
+      for (const node of this.#tree.nodes)
+        Object.assign(node, { headHeight: undefined, bodyHeight: undefined, isBodyLast: false });
+    this.isTall = isTall;
+    [this.width, this.height] = isTall ? [800, 1240] : [1600, 1000];
     const { root } = this.#tree;
     this.inside(root);
     root.goal = root.place = [0, 0, this.width];
@@ -44,6 +78,11 @@ export class Layout {
     return (width * this.height) / this.width;
   }
 
+  /** How much of its paper is seen, in its own units. */
+  heightOf(node: Node): number {
+    return mix(this.height, node.length, node.unrolled);
+  }
+
   /** The cards that its drawing shows somewhere, each once. */
   onDrawing(node: Node): { node: Node; spot: NonNullable<Node['spots'][string]> }[] {
     const found = new Map<Node, NonNullable<Node['spots'][string]>>();
@@ -57,47 +96,95 @@ export class Layout {
 
   /** Lays out a card and everything inside it. */
   inside(node: Node) {
+    this.#lay(node);
+    for (const kid of this.#tree.wantedKids(node)) this.inside(kid);
+  }
+
+  /** The words of a card are written, and take this much. Returns whether something moved to make room for them. */
+  measured(node: Node, headHeight: number, bodyHeight: number): boolean {
+    const isKnown = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 1;
+    if (isKnown(node.headHeight, headHeight) && isKnown(node.bodyHeight, bodyHeight)) return false;
+    Object.assign(node, { headHeight, bodyHeight });
+    this.#lay(node);
+    if (node.goal) this.#toWorld(node, true);
+    return true;
+  }
+
+  #lay(node: Node) {
     const kids = this.#tree.wantedKids(node);
     const hasBody = !!node.card.body.html;
     Object.assign(node, {
-      headWidth: this.isTall ? 340 : 520,
+      headWidth: this.isTall ? 700 / 1.5 : 520,
       headScale: this.isTall ? 1.5 : 1,
       bodyArea: undefined,
       drawingArea: undefined,
-      isTiny: !!node.up && (node.box?.[2] ?? 0) < (this.isTall ? 300 : 205),
+      isTiny: !!node.up && (node.box?.[2] ?? 0) < (this.isTall ? LEAST_WIDE : 205),
       mode: 'none',
     });
-    for (const kid of node.kids) kid.box = undefined;
+    for (const kid of node.kids) kid.box = kid.row = undefined;
 
     if (this.isTall) this.#tall(node, kids, hasBody);
     else if (node === this.#tree.root) {
       node.headWidth = 500;
-      if (hasBody) node.bodyArea = [60, 0, 500, 0];
-      this.#grid(kids, [620, 30, 940, 940], 0.42);
+      if (hasBody) node.bodyArea = this.#underHead(node, 500);
+      this.#cards(kids, [620, 30, 940, 940], 0.42);
     } else if (node.card.drawing) this.#drawn(node, kids, hasBody);
-    else if (kids.length) {
-      const isWide = /<(pre|table)/.test(node.card.body.html);
-      const left = isWide ? 800 : kids.length > 9 ? 560 : 660;
-      node.headWidth = Math.min(node.headWidth, left - 100);
-      if (hasBody) node.bodyArea = [60, 0, left - 100, 0];
-      this.#grid(kids, [left, 50, 1550 - left, 900]);
-    } else if (hasBody) node.bodyArea = [650, 66, 890, 880];
-    else node.headScale = 1.9;
+    else if (kids.length) this.#besideCards(node, kids, hasBody);
+    else if (hasBody) node.bodyArea = [650, 66, 890, 884];
+    else node.headScale = Math.min(1.9, 870 / (node.headHeight ?? 1));
 
     this.#fromFar(node, kids);
-    for (const kid of kids) this.inside(kid);
+    this.#endPaper(node, kids);
+  }
+
+  /** The words are on the left, and the cards on the right. */
+  #besideCards(node: Node, kids: Node[], hasBody: boolean) {
+    const { html, text } = node.card.body;
+    const isWide = text.length > LONG_WORDS || /<(pre|table>)/.test(html);
+    const width = isWide ? 800 : kids.length > MANY.wide ? 440 : 500;
+    node.headWidth = isWide ? 700 : width;
+    if (hasBody) node.bodyArea = this.#underHead(node, width);
+    this.#cards(kids, [width + 120, HEAD_TOP, 1430 - width, 900]);
+  }
+
+  /** The room under the title, down to the end of the card. */
+  #underHead(node: Node, width: number): Area {
+    const top = HEAD_TOP + this.#headHeight(node) + 26;
+    return [this.isTall ? 50 : 60, top, width, Math.max(0, this.height - END - top)];
+  }
+
+  #headHeight(node: Node): number {
+    if (node.headHeight !== undefined) return node.headHeight;
+    const { title, summary } = node.card;
+    const [big, small] = this.isTall ? [60, 33] : [56, 30];
+    const width = node.headWidth * node.headScale;
+    return 40 + linesOf(title, big, width) * big + linesOf(summary.text, small, width) * small * 1.36;
+  }
+
+  #endPaper(node: Node, kids: Node[]) {
+    const { bodyArea, drawingArea, bodyHeight = 0 } = node;
+    const ends = [
+      bodyArea && bodyArea[1] + bodyHeight,
+      drawingArea && drawingArea[1] + drawingArea[3],
+      ...kids.map(({ box, row }) =>
+        Math.max(box ? box[1] + this.tallness(box[2]) : 0, row ? row[1] + row[3] : 0),
+      ),
+    ];
+    const end = Math.max(0, ...ends.map(y => y ?? 0)) + END;
+    // A few units more are not worth a page to turn: the margin gives them.
+    node.length = end > this.height + END / 2 ? end : this.height;
   }
 
   /** The room of the title seen from far: beside or above what the card shows, or all of it when it shows nothing. */
   #fromFar(node: Node, kids: Node[]) {
     const [left, top] = this.isTall ? [50, 44] : [60, 52];
-    const areas = kids.flatMap(({ box }) => (box ? [[box[0], box[1]]] : []));
+    const areas = kids.flatMap(({ box }) => (box && box[1] < this.height ? [[box[0], box[1]]] : []));
     if (node.drawingArea) areas.push(node.drawingArea);
-    // A card that has a sentence is known by it. Without one, its words are its picture.
-    node.isText = !areas.length && !!node.bodyArea && !node.card.summary.html;
+    // A card that has a sentence is known by it. Without one, or in a list, its words are its picture.
+    node.isText = !areas.length && !!node.bodyArea && (!node.card.summary.html || !!node.row);
     if (node.isText) areas.push(node.bodyArea!);
 
-    node.isPicture = areas.length > 0 && (this.isTall || !node.isTiny);
+    node.isPicture = areas.length > 0 && (this.isTall || !!node.row || !node.isTiny);
     let [right, bottom] = [this.width - left, this.height - top];
     if (node.isPicture) {
       const isBeside = !this.isTall && areas.every(([x]) => x! > this.width * 0.3);
@@ -111,13 +198,37 @@ export class Layout {
     node.farArea = [left, top, right - left, bottom - top];
   }
 
-  /** On a phone, one thing is under the other: the title, the drawing, the words, the cards. */
+  /**
+   * On a phone, one thing is under the other: the title, the drawing, the words, the cards. The cards come before
+   * words that take more than a screen: nobody would know that they are there.
+   */
   #tall(node: Node, kids: Node[], hasBody: boolean) {
-    const isDrawn = !!node.card.drawing;
-    const top = isDrawn ? (hasBody ? 900 : 700) : hasBody ? 640 : 400;
-    if (isDrawn) node.drawingArea = [50, 330, 700, 340];
-    if (hasBody) node.bodyArea = [50, isDrawn ? 690 : 0, 700, kids.length ? top - 14 : 0];
-    this.#grid(kids, [50, top, 700, this.height - 40 - top], 0.62);
+    let [left, top] = this.#underHead(node, 700);
+    if (node.card.drawing) {
+      node.drawingArea = [left, top, 700, 380];
+      top += 380 + 30;
+    }
+    const { text } = node.card.body;
+    node.isBodyLast ||= kids.length > 0 && (text.length > LONG_WORDS || (node.bodyHeight ?? 0) > 800);
+    const words: Area = [left, top, 700, kids.length ? 0 : Math.max(0, this.height - END - top)];
+    if (hasBody && !node.isBodyLast) {
+      node.bodyArea = words;
+      top += (node.bodyHeight ?? linesOf(text, this.letters, 700) * this.letters * 1.45) + 34;
+    }
+    if (!kids.length) return;
+
+    if (kids.length > MANY.tall) top = this.#list(kids, [left, top, 700]);
+    else {
+      let room = this.height - END - top;
+      const isShort = node.isBodyLast || this.#grid(kids, [left, top, 700, room], 0.62) < LEAST_WIDE;
+      if (isShort) {
+        const columns = Math.min(2, kids.length);
+        room = Math.ceil(kids.length / columns) * (this.tallness(EASY_WIDE) + 40);
+        this.#grid(kids, [left, top, 700, room], 0.62, columns);
+      }
+      top += room;
+    }
+    if (hasBody && node.isBodyLast) node.bodyArea = [left, top + 34, 700, 0];
   }
 
   #drawn(node: Node, kids: Node[], hasBody: boolean) {
@@ -126,10 +237,16 @@ export class Layout {
     if (shown.some(({ spot }) => spot.length === 4)) this.#onPlaces(node, shown, others, hasBody);
     else if (shown.length) this.#besidePoints(node, shown, others, hasBody);
     else {
-      if (hasBody) node.bodyArea = [60, 0, 520, 0];
+      if (hasBody) node.bodyArea = this.#underHead(node, 520);
       node.drawingArea = kids.length ? [600, 50, 940, 430] : [610, 60, 930, 880];
-      this.#grid(kids, [600, 500, 940, 460]);
+      this.#cards(kids, [600, 500, 940, 450]);
     }
+  }
+
+  /** Beside the title when they fit there, or else under all the rest. */
+  #wordsAround(node: Node, beside: Area) {
+    node.isBodyLast ||= (node.bodyHeight ?? 0) > beside[3];
+    node.bodyArea = node.isBodyLast ? [60, this.height, 1100, 0] : beside;
   }
 
   /** The drawing has a place for each card: the card is laid on it. */
@@ -137,21 +254,21 @@ export class Layout {
     const [left, top, width, height] = [60, 310, 1480, 640];
     node.mode = 'places';
     node.drawingArea = [left, top, width, height];
-    if (hasBody) node.bodyArea = [640, 56, others.length ? 380 : 900, 230];
+    if (hasBody) this.#wordsAround(node, [640, 56, others.length ? 380 : 900, 230]);
     for (const { node: kid, spot } of shown) {
       const [x, y, w = 0.1, h = 0.1] = spot;
       const size = Math.min(w * width, (h * height * this.width) / this.height);
       const middle = [left + (x + w / 2) * width, top + (y + h / 2) * height] as const;
       kid.box = [middle[0] - size / 2, middle[1] - this.tallness(size) / 2, size];
     }
-    this.#grid(others, hasBody ? [1060, 40, 480, 250] : [640, 40, 900, 250], 0.24);
+    this.#grid(others, node.bodyArea?.[1] === 56 ? [1060, 40, 480, 250] : [640, 40, 900, 250], 0.24);
   }
 
   /** The drawing shows a point for each card: the cards are on both sides, each with a line to its point. */
   #besidePoints(node: Node, shown: ReturnType<Layout['onDrawing']>, others: Node[], hasBody: boolean) {
     node.mode = 'points';
-    node.drawingArea = hasBody ? [430, 330, 740, 640] : [400, 200, 800, 760];
-    if (hasBody) node.bodyArea = [640, 56, 900, 240];
+    if (hasBody) this.#wordsAround(node, [640, 56, 900, 240]);
+    node.drawingArea = node.bodyArea?.[1] === 56 ? [430, 330, 740, 640] : [400, 200, 800, 760];
 
     const spotOf = new Map(shown.map(({ node: kid, spot }) => [kid, spot]));
     const left = [...shown].sort((a, b) => a.spot[0] - b.spot[0]).map(s => s.node);
@@ -173,16 +290,62 @@ export class Layout {
     }
   }
 
+  /** Beside one another while each is big enough to be read, or else one under the other. */
+  #cards(kids: Node[], area: Area, most?: number) {
+    const [left, top, width, height] = area;
+    if (kids.length <= MANY.wide) {
+      this.#grid(kids, area, most);
+      return;
+    }
+    const half = (width - 40) / 2;
+    const room = half - this.list.card - 26;
+    const isShort = kids.filter(kid => linesOf(kid.card.title, this.list.title, room) < 3).length;
+    if (width < 850 || isShort < kids.length * 0.8) {
+      this.#list(kids, [left, top, width]);
+      return;
+    }
+    const middle = Math.ceil(kids.length / 2);
+    const [first, second] = [kids.slice(0, middle), kids.slice(middle)];
+    const end = this.#list(first, [left, top, half]);
+    this.#list(second, [left + half + 40, top, half]);
+    // A short list is in the middle of the card, as the other cards are.
+    const spare = Math.max(0, (height - (end - top)) / 2);
+    for (const { box, row } of kids) {
+      box![1] += spare;
+      row![1] += spare;
+    }
+  }
+
+  /** Each card small, with its title and what it says beside it. Returns where it ends. */
+  #list(kids: Node[], [left, top, width]: [number, number, number]): number {
+    const { card, gap, title, says, titleLines, saysLines } = this.list;
+    const x = left + card + 26;
+    const room = left + width - x;
+    let y = top;
+    for (const kid of kids) {
+      const { state, summary } = kid.card;
+      const said = `${state?.label ?? ''} ${summary.text}`.trim();
+      const words =
+        Math.min(titleLines, linesOf(kid.card.title, title, room)) * title +
+        Math.min(saysLines, linesOf(said, says, room)) * says;
+      const height = Math.max(this.tallness(card), words * LINE + 8);
+      kid.box = [left, y + (height - this.tallness(card)) / 2, card];
+      kid.row = [x, y, room, height];
+      y += height + gap;
+    }
+    return y - gap;
+  }
+
   /**
    * As many columns as make the cards the biggest, and never wider than `most` of their parent. Every other column is
-   * a little lower: the cards float, they are no table.
+   * a little lower: the cards float, they are no table. Returns how wide they are.
    */
-  #grid(kids: Node[], [left, top, width, height]: Area, most = 0.36) {
-    if (!kids.length) return;
+  #grid(kids: Node[], [left, top, width, height]: Area, most = 0.36, mostColumns = kids.length): number {
+    if (!kids.length) return 0;
     const shape = this.width / this.height;
     const gapFor = (columns: number) => Math.min(44, (width / columns) * 0.13);
     let [columns, best] = [1, 0];
-    for (let c = 1; c <= kids.length; ++c) {
+    for (let c = 1; c <= mostColumns; ++c) {
       const rows = Math.ceil(kids.length / c);
       const gap = gapFor(c);
       const size = Math.min((width - (c - 1) * gap) / c, ((height - (rows - 1) * gap) / rows) * shape);
@@ -207,5 +370,11 @@ export class Layout {
         w,
       ] satisfies Place;
     }
+    return w;
   }
+}
+
+/** About how many lines these words take, with letters of this size. */
+function linesOf(words: string, size: number, width: number): number {
+  return words ? Math.ceil((words.length * size * LETTER * 1.06) / width) : 0;
 }
