@@ -1,8 +1,9 @@
 // Markdown to what a browser shows. Only the tags written here can come out: no HTML goes through.
-import type { Nodes, Table } from 'mdast';
+import type { Code, Nodes, Table } from 'mdast';
 import { parseMarkdown, plainText } from '../build/markdown.ts';
-import { isPicture, isStoredFile } from '../build/store.ts';
+import { isFilm, isPicture, isStoredFile } from '../build/store.ts';
 import { isSafeUrl } from '../build/values.ts';
+import { coloredCode, labelOfLanguage, languageOf } from './colored.ts';
 import { escapeHtml } from './escape.ts';
 
 /** A card of the map, or a place out of it that opens beside. */
@@ -39,7 +40,7 @@ function html(node: Nodes): string {
     case 'break':
       return '<br>';
     case 'code':
-      return `<div class="code"><pre><code>${escapeHtml(node.value)}</code></pre><button type="button" class="copy"></button></div>`;
+      return codeHtml(node);
     case 'list':
       return node.ordered
         ? `<ol start="${node.start ?? 1}">${inside(node)}</ol>`
@@ -49,7 +50,7 @@ function html(node: Nodes): string {
     case 'link':
       return isSafeUrl(node.url) ? `<a ${linkAttributes(node.url)}>${inside(node)}</a>` : inside(node);
     case 'image':
-      return pictureHtml(node.url, node.alt ?? '');
+      return pictureHtml(node.url, node.alt ?? '', node.title ?? '');
     case 'blockquote':
       return `<blockquote>${inside(node)}</blockquote>`;
     case 'table':
@@ -59,12 +60,54 @@ function html(node: Nodes): string {
   }
 }
 
-const inside = (node: Nodes): string => ('children' in node ? node.children.map(html).join('') : '');
+function inside(node: Nodes): string {
+  if (!('children' in node)) return '';
+  const pieces: string[] = [];
+  const all: Nodes[] = node.children;
+  for (let i = 0; i < all.length; ++i) {
+    const same = sameInOthers(all.slice(i));
+    pieces.push(same.length > 1 ? eitherHtml(same) : html(all[i]!));
+    i += Math.max(1, same.length) - 1;
+  }
+  return pieces.join('');
+}
 
-function pictureHtml(url: string, words: string): string {
+/** Pieces of code with nothing between them, each in another language, say the same thing. */
+function sameInOthers(nodes: Nodes[]): Code[] {
+  const same: Code[] = [];
+  for (const node of nodes) {
+    if (node.type !== 'code' || !node.lang) break;
+    if (same.some(({ lang }) => languageOf(lang!) === languageOf(node.lang!))) break;
+    same.push(node);
+  }
+  return same;
+}
+
+/** The button to copy is in the corner: an empty piece at the end of the first line keeps its place. */
+const codeHtml = ({ value, lang }: Code): string =>
+  `<div class="code"><pre><code>${coloredCode(value, lang ?? '').replace(/\n|$/, '<span></span>$&')}</code></pre><button type="button" class="copy"></button></div>`;
+
+/** The reader chooses the language once, and the whole site follows. */
+function eitherHtml(codes: Code[]): string {
+  const languages = codes.map(({ lang }) => languageOf(lang!));
+  const buttons = languages.map(
+    (language, i) =>
+      `<button type="button" data-language="${escapeHtml(language)}" aria-pressed="${!i}">${escapeHtml(labelOfLanguage(language))}</button>`,
+  );
+  const pieces = codes.map(
+    (code, i) =>
+      `<div data-language="${escapeHtml(languages[i]!)}"${i ? ' hidden' : ''}>${codeHtml(code)}</div>`,
+  );
+  return `<div class="either"><p>${buttons.join('')}</p>${pieces.join('')}</div>`;
+}
+
+/** `still`: what one sees of a film before it plays. */
+function pictureHtml(url: string, words: string, still: string): string {
   if (!isStoredFile(url) || !isPicture(url)) return escapeHtml(words);
-  if (/\.(mp4|webm)$/.test(url))
-    return `<video src="${url}" aria-label="${escapeHtml(words)}" controls></video>`;
+  if (isFilm(url)) {
+    const before = isStoredFile(still) ? `poster="${still}" preload="none"` : 'preload="metadata"';
+    return `<video src="${url}" ${before} aria-label="${escapeHtml(words)}" controls playsinline></video>`;
+  }
   return `<img src="${url}" alt="${escapeHtml(words)}">`;
 }
 

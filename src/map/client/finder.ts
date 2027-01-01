@@ -181,14 +181,14 @@ const titlesAround = (tree: Tree, node: Node) =>
 
 const cardItems = (tree: Tree): Item[] =>
   tree.nodes.slice(1).map(node => {
-    const { label, title, summary, body, fields, names = [], brought } = node.card;
+    const { label, title, summary, body, fields, drawing, names = [], brought } = node.card;
     return {
       node,
       title,
       kind: label,
       names: [label, ...names].join(' '),
       summary: summary.text || body.text.slice(0, 200),
-      body: [body.text, ...Object.values(fields).flat()].join(' '),
+      body: [body.text, drawing?.text, ...Object.values(fields).flat()].join(' '),
       weight: brought ? WORTH.brought : WORTH.written,
       around: titlesAround(tree, node),
     };

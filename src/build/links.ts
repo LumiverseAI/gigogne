@@ -15,7 +15,7 @@ import {
 } from './markdown.ts';
 import { DOCS, type Page, pageId } from './pages.ts';
 import type { Report } from './report.ts';
-import { isPicture, isStoredFile, type Store } from './store.ts';
+import { isFilm, isPicture, isStoredFile, type Store } from './store.ts';
 import type { Tree } from './tree.ts';
 import { bareWords, decoded, inAddress, isSafeUrl } from './values.ts';
 
@@ -157,9 +157,20 @@ export class Links {
   #picture(url: string, words: string, card: Draft): string {
     const file = isStoredFile(url) ? url : isOurs(card) ? this.#ownFile(url, card) : undefined;
     const shown = asMarkdown(words);
+    const still = file && isFilm(file) && isOurs(card) && this.#stillOf(url, card);
+    if (still) return `![${shown}](${file} "${still}")`;
     if (file) return isPicture(file) ? `![${shown}](${file})` : link(shown || extname(file), file);
     if (isOurs(card)) this.#error(card, `there is no picture "${url}" in ${DOCS}/`);
     return shown;
+  }
+
+  /** What one sees of a film before it plays: the picture beside it that has its name. */
+  #stillOf(url: string, card: Draft): string | undefined {
+    for (const end of ['.webp', '.avif', '.jpg', '.jpeg', '.png']) {
+      const file = this.#ownFile(url.replace(/\.\w+$/, end), card);
+      if (file) return file;
+    }
+    return;
   }
 
   /** A link of an author leads to a card that this audience may not see. */

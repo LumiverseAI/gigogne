@@ -20,7 +20,11 @@ A link is a card one can fly to. A wrong one is an error.
 - To a card of a page: `[the noise](pump/rotor.md#noise)`
 - To a ticket, by its address on the web: Gigogne opens its card if it has one.
 
-A name between backticks opens the card that has this name.
+A name between backticks opens the card that has this name. A card that a source brings, such as a function, then says which pages explain it.
+
+## Code in several languages
+
+Put the same code in C++ and in Python, one block just after the other. The reader sees one block and chooses the language, once for the whole site. GitHub shows both.
 
 ## A mark
 
@@ -78,6 +82,10 @@ asks:
 
 `![The rotor](rotor.png)`, from the folder of the page. A film too: `.mp4` or `.webm`. A picture of another site is refused, because that site would learn who reads.
 
+Alone on its line, it is what one sees of the card, from far as from near. The words are beside it.
+
+A film plays when one enters its card, without sound, and starts again. From far it is a picture: `turn.webp` beside `turn.mp4`, or else its beginning.
+
 ## For one reader
 
 `for` is a filter: a reader who says who they are sees less. It is never a lock.
@@ -88,3 +96,4 @@ asks:
 ```
 
 The choices are in the settings: `choices: { 'You are': ['drinker', 'repairer'] }`.
+Up to three are buttons above the map. More of them are a menu.

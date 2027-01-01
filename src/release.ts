@@ -47,8 +47,8 @@ export interface ReleaseCard {
    * again since.
    */
   brought?: { by: string; at: string; old?: true };
-  /** Its drawing, and the cards on it. */
-  drawing?: { name: string; cards: string[] };
+  /** Its drawing, the cards on it, and the words that it draws when a block of the page holds them. */
+  drawing?: { name: string; cards: string[]; text?: string };
   cards: ReleaseCard[];
 }
 

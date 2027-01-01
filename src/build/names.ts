@@ -38,6 +38,13 @@ const SITE_KEYS = ['title', 'language', 'extensions', 'hosts', 'groups', 'choice
 /** What closes a thing, in the words of everybody. */
 const LOCKS = ['internal', 'private', 'draft', 'hidden', 'secret', 'confidential', 'not public'];
 
+const isLanguage = (name: unknown) => {
+  try {
+    return typeof name === 'string' && !!Intl.getCanonicalLocales(name)[0];
+  } catch {
+    return false;
+  }
+};
 const isHost = (name: string) => URL.parse(`https://${name}`)?.host === name;
 
 export class Names {
@@ -53,6 +60,11 @@ export class Names {
     this.locks = new Set([...LOCKS, ...groups]);
     onlyKeys('a site', site, SITE_KEYS, m => report.broke('gigogne.config', m));
     if (typeof site.title !== 'string' || !site.title) report.broke('gigogne.config', 'a site needs a title');
+    if (site.language !== undefined && !isLanguage(site.language))
+      report.broke(
+        'gigogne.config',
+        `"${site.language}" is no language: write it as a browser does, "fr" or "pt-BR"`,
+      );
     for (const host of Object.keys(site.hosts ?? {}))
       if (!isHost(host)) report.broke('hosts', `"${host}" is no host: write it alone, "acme.atlassian.net"`);
     this.#addExtension(BASICS, basics);

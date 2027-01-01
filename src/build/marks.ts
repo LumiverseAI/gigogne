@@ -17,11 +17,11 @@ export interface Mark {
   isWrong: boolean;
 }
 
-const PART = /#([\p{L}\p{N}_-]+)|([\w-]+)=(?:"([^"]*)"|([^\s"]+))/gu;
+const PART = /#([\p{L}\p{N}_-]+)|([\p{L}\p{N}_-]+)=(?:"([^"]*)"|([^\s"]+))/gu;
 const EXAMPLE = '<!-- @plain access=internal -->';
 
 /** Only pairs, "acess=internal": a mark that lost its name. */
-const PAIRS = /^(?:#\S+\s+)?(?:[\w-]+\s*=\s*(?:"[^"]*"|[^\s"]+)(?:\s+|$))+$/;
+const PAIRS = /^(?:#\S+\s+)?(?:[\p{L}\p{N}_-]+\s*=\s*(?:"[^"]*"|[^\s"]+)(?:\s+|$))+$/u;
 /** The words of a head, among others. */
 const LOCKING = /\baccess=|^access\s*[:=]|^draft\s*[:=]\s*(true|yes)\b/i;
 /** What other tools and people write after the same sign. */
@@ -30,7 +30,7 @@ const NOTES = new Set(['format', 'noformat', 'prettier', 'noprettier', 'generate
 /** "@issue #noise since=2.1" in three pieces: the sign, the name and the rest. */
 function cut(comment: string) {
   const words = comment.replace(/^<!--\s*/, '').replace(/\s*(-->)?$/, '');
-  const [, sign, name = '', rest = ''] = /^(@?)\s*([\w/-]*)\s*([\s\S]*)$/.exec(words)!;
+  const [, sign, name = '', rest = ''] = /^(@?)\s*([\p{L}\p{N}_/-]*)\s*([\s\S]*)$/u.exec(words)!;
   return { words, isSigned: !!sign, name, rest };
 }
 
@@ -39,7 +39,7 @@ function readingOf(comment: string, names: Names): 'mark' | 'comment' | { wrong:
   const { words, isSigned, name, rest } = cut(comment);
   const isLock = (text: string) => names.locks.has(text.toLowerCase().replace(/ only$/, ''));
   // "issue #12 must be closed first" speaks of a ticket.
-  const hasParts = /^(#(?!\d+\s+[^\s=]+(\s|$))|[\w-]+\s*=)/.test(rest);
+  const hasParts = /^(#(?!\d+\s+[^\s=]+(\s|$))|[\p{L}\p{N}_-]+\s*=)/u.test(rest);
   const isKnown = names.knows(name);
   const isNear = name !== '' && names.near(name).length > 0;
   const [, colon, value = ''] = /^([:=]?)\s*([\s\S]*)$/.exec(rest)!;
@@ -50,7 +50,9 @@ function readingOf(comment: string, names: Names): 'mark' | 'comment' | { wrong:
     if (hasParts || isNear || isLock(name) || isLock(value)) return 'mark';
   }
   // "(@issue)", "@@issue", "note: @issue #noise".
-  const inside = [...words.matchAll(/(?<![\p{L}\p{N}.])[@＠]([\w/-]+)/gu)].map(([, found]) => found!);
+  const inside = [...words.matchAll(/(?<![\p{L}\p{N}.])[@＠]([\p{L}\p{N}_/-]+)/gu)].map(
+    ([, found]) => found!,
+  );
   if (inside.some(found => names.knows(found))) return { wrong: 'nothing goes before the "@" of a mark' };
   // "internal", "access internal", "plain internal", "visibility: internal", "kind: planned".
   const isClosing = isLock(value) && (colon || isKnown || name.toLowerCase() === 'access');
@@ -87,7 +89,8 @@ export function readMark(comment: string, at: string, names: Names, report: Repo
       if (id ? mark.id : option in mark.options) wrong(`"${id ? `#${id}` : option}" is there twice, or more`);
       else if (id) mark.id = id;
       else if (!value.trim()) wrong(`"${option}" is empty`);
-      else if (/,[\w-]+=/.test(plain)) wrong(`"${plain}" could be two things: write a space, or quotes`);
+      else if (/,[\p{L}\p{N}_-]+=/u.test(plain))
+        wrong(`"${plain}" could be two things: write a space, or quotes`);
       else mark.options[option] = value;
       return '';
     })

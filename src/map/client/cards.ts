@@ -1,35 +1,77 @@
 // The cards on the screen: each has its elements, its words when it comes near, and one place for each image.
 
 import { escapeHtml } from '../escape.ts';
-import type { Camera } from './camera.ts';
+import { type Camera, READ } from './camera.ts';
 import { byId, newElement } from './dom.ts';
 import type { Drawings } from './drawings.ts';
 import type { Layout } from './layout.ts';
 import { clamp, mix, smooth } from './math.ts';
-import type { Node, Tree } from './tree.ts';
+import { hashOf, type Node, type Tree } from './tree.ts';
 import { View } from './view.ts';
 import type { MapWords } from './words.ts';
 
 /** Under this width, in pixels, a card is not drawn. */
 const SMALLEST = 12;
 /** Under this one it is only paper: nobody would read its words. */
-const SMALLEST_READ = 48;
+const SMALLEST_READ = 40;
+/** A title of more letters than this is written smaller, and one of more than the second, smaller again. */
+const LONG_TITLES = [44, 90] as const;
+const LONG_SENTENCE = 170;
+/** A card that takes this share of the width of the screen has no shadow: one is in it, or going there. */
+const WIDE = 1.2;
+/** The size of code beside words, from the one we want to the least: then its lines are cut. */
+const CODE_SIZES = [0.8, 0.7, 0.62];
+/** In a table of more columns, on a phone, each row is a small list. */
+const MOST_COLUMNS = 3;
 /** So many cards are made before anybody sees them, and no more: the others are made when one comes to them. */
 const MADE_AHEAD = 900;
 
-/** Between far, 0, and near, 1: where the lines of a title change. */
-const TURN = 0.4;
+/** While the map moves, so many milliseconds of each image may go to write cards: more, and it would stop. */
+const WRITING_MOVING = 4;
+const WRITING_STILL = 8;
+/** Before a flight, so many of the cards where one lands are made: nobody feels it, and they are there. */
+const MADE_BEFORE = 12;
+/** What is written before the eyes of the reader comes in this many seconds. */
+const APPEAR = 0.18;
+/** A card feels the mouse from so many pixels around it. */
+const REACH = 60;
+/** How strongly it comes towards it: by 8 pixels at most. */
+const PULL = 20;
+/**
+ * While the map moves, its picture is drawn again when it is so many times too small, and its letters are soft, or too
+ * big, and it no longer fills the screen.
+ */
+const STRETCH = { in: 2, out: 1.5 };
+/** Or when one went this far to a side, as a share of the screen. What is as far out of the screen is drawn too. */
+const MARGIN = 0.3;
+/** After so many seconds without a movement, the map is at rest: its picture is drawn for the place where it is. */
+const REST = 0.08;
+/** And after so many, there is time for the cards that nobody has seen yet. */
+const IDLE = 0.25;
+/** The words from far leave their place to those from near, or the contrary, in this many. */
+const TURN = 0.24;
+
+/** A view of the map: the point of the world in the middle, and where that is on the screen. */
+interface Drawn {
+  x: number;
+  y: number;
+  scale: number;
+  middle: [x: number, y: number];
+}
 
 /** What a card has from the one around it. */
 interface Around {
   opacity: number;
   nearness: number;
-  /** How far it floats from its place, in pixels. */
+  /** One reads it. */
+  isNear: boolean;
+  /** How far the mouse pulls it from its place, in pixels. */
   shift: [x: number, y: number];
 }
 
 export class Cards {
-  readonly #map = byId('map');
+  /** All the cards are on it. */
+  readonly #sheet = byId('sheet');
   readonly #lines = document.getElementById('lines') as unknown as SVGSVGElement;
   readonly #views = new Map<Node, View>();
   readonly #nodes = new WeakMap<Element, Node>();
@@ -39,9 +81,25 @@ export class Cards {
   readonly #drawings: Drawings;
   readonly #words: MapWords;
   readonly #isStill: boolean;
+  readonly #unrolled = new Set<Node>();
   #next = 0;
-  /** Where the mouse is, in shares of the screen: the cards move a little away from it. */
-  mouse: [number, number] = [0.5, 0.5];
+  /** The cards on the screen whose words are missing, the biggest first. */
+  #missing: { node: Node; isRead: boolean; size: number }[] = [];
+  #seconds = 0;
+  /** The language in which the reader wants code, when it is there. */
+  language = '';
+  /** Words are missing on the screen, or still coming. */
+  isWriting = false;
+  /** Where the mouse is, in pixels; null while there is none. */
+  mouse: [number, number] | null = null;
+  /** The mouse as the cards feel it: they take their time to follow, and to go back once it has left. */
+  readonly #hand = { x: 0, y: 0, force: 0 };
+  /** The view for which the cards are drawn. */
+  #drawn: Drawn = { x: 0, y: 0, scale: 0, middle: [0, 0] };
+  /** How much bigger the cards are seen than they are drawn. */
+  #stretch = 1;
+  /** For how many seconds the map has been where it is, and the mouse too. */
+  readonly #rest = { view: '', map: 0, mouse: 0 };
 
   constructor(
     tree: Tree,
@@ -57,7 +115,7 @@ export class Cards {
     this.#drawings = drawings;
     this.#words = words;
     this.#isStill = isStill;
-    this.#map.append(this.#lines);
+    this.#sheet.append(this.#lines);
   }
 
   /** The card of an element of the page. */
@@ -75,10 +133,31 @@ export class Cards {
     const { element, enter } = view;
     element.classList.add(node.paper, ...(node.card.look ? [node.card.look] : []));
     if (node.color) element.style.setProperty('--card-color', `light-dark(${node.color})`);
-    element.style.zIndex = String(node.depth * 2);
     enter.ariaLabel = `${this.#words.enter}: ${node.card.title}. ${node.card.summary.text}`;
-    this.#map.append(element);
+    this.#sheet.append(element);
     return view;
+  }
+
+  /**
+   * A long card shows the beginning of its paper, as any card. It unrolls for who reads it, or who goes to a card in
+   * it, and rolls up behind them. Returns whether one of them still moves.
+   */
+  unroll(read: Node[], seconds: number): boolean {
+    for (const node of read) if (node.length > this.#layout.height) this.#unrolled.add(node);
+    let isMoving = false;
+    for (const node of this.#unrolled)
+      for (let around = node.up; around; around = around.up) around.reach = 0;
+    for (const node of this.#unrolled) {
+      const isRead =
+        !!node.goal && read.includes(node) && this.#camera.scale / this.#camera.scaleOf(node) > 0.5;
+      const goal = isRead ? 1 : 0;
+      const step = this.#isStill ? 1 : seconds * 5;
+      node.unrolled = goal ? Math.min(1, node.unrolled + step) : Math.max(0, node.unrolled - step);
+      if (!node.unrolled && !read.includes(node)) this.#unrolled.delete(node);
+      if (node.unrolled !== goal) isMoving = true;
+      if (node.unrolled) this.#layout.reachFor(node);
+    }
+    return isMoving;
   }
 
   /** The words are written again, for the places the cards now have. */
@@ -92,28 +171,89 @@ export class Cards {
 
   // ------------------------------------------------------------------------------------------ the words of a card
 
-  #fill(node: Node): View {
+  /** What one sees of a card from far: its title, its sentence, its drawing. */
+  #writeCover(node: Node): View {
     const view = this.viewOf(node);
+    if (view.isCovered) return view;
     if (this.#drawings.living === node) this.#drawings.stop();
     if (!this.#drawings.isProbed(node)) this.#drawings.probe(node, view);
     view.forget();
-    view.isFilled = true;
-    this.#writeHead(node, view);
-    this.#writeBody(node, view);
-    const aside = this.#tree.asideIn(node).length;
-    view.more.hidden = !aside;
-    view.more.textContent = `${aside} ${this.#words.more}`;
-
-    const height = view.head.offsetHeight;
-    this.#sizeFromNear(node, view, height);
-    this.#sizeBody(node, view, height);
-    this.#sizeFromFar(node, view);
-    view.picture.style.display = node.drawingArea ? '' : 'none';
-    if (node.drawingArea) this.#drawings.picture(node, view);
+    if (!view.isOn) view.coverShare = 1;
+    // Its words are its picture: they are needed from far too.
+    if (node.isText) this.#writeWords(node);
+    view.isCovered = true;
+    this.#measuring(view, () => {
+      this.#writeHead(node, view.cover);
+      view.sign = view.cover.querySelector('.from-far');
+      view.forgetParts();
+      this.#showInside(node, view);
+    });
     return view;
   }
 
-  #writeHead(node: Node, view: View) {
+  /** What a card shows of what is in it, and the room that this leaves to its title. */
+  #showInside(node: Node, view: View) {
+    this.#writeRows(node, view);
+    view.end = -1;
+    this.#cutPaper(node, view);
+    this.#sizeFromFar(node, view);
+    view.picture.style.display = node.drawingArea ? '' : 'none';
+    if (node.drawingArea) this.#drawings.picture(node, view);
+  }
+
+  /** What one reads of it from near. */
+  #writeWords(node: Node) {
+    const view = this.viewOf(node);
+    if (view.isWritten) return;
+    view.isWritten = true;
+    view.nearness = -1;
+    if (!view.isOn) view.wordsShare = 1;
+    const places = () => String([node.farArea, node.drawingArea, node.kids.map(({ box }) => box)]);
+    const before = places();
+    this.#measuring(view, () => {
+      this.#writeHead(node, view.head);
+      this.#writeBody(node, view);
+      const aside = this.#tree.asideIn(node).length;
+      view.more.hidden = !aside;
+      view.more.textContent = `${aside} ${this.#words.more}`;
+
+      // The words may go elsewhere once one knows how long they are, and then have another width.
+      let room = '';
+      for (let tries = 0; tries < 6; ++tries) {
+        view.head.style.width = `${node.headWidth}px`;
+        // The body has the room that the head leaves: it is sized when that is known.
+        if (this.#layout.measured(node, 'headHeight', view.head.offsetHeight * node.headScale)) continue;
+        if (room === String(node.bodyArea)) break;
+        room = String(node.bodyArea);
+        if (!this.#layout.measured(node, 'bodyHeight', this.#sizeBody(node, view))) break;
+      }
+      view.headTitle = view.head.querySelector('h2')!.offsetTop;
+      view.forgetParts();
+      if (view.isCovered && places() !== before) this.#showInside(node, view);
+    });
+  }
+
+  /** All that a card says, before one goes there: nothing is then written on the way. */
+  prepare(node: Node) {
+    if (!node.goal) return;
+    this.#writeCover(node);
+    this.#writeWords(node);
+  }
+
+  /** And what one sees in it. */
+  prepareInside(node: Node) {
+    for (const kid of this.#tree.wantedKids(node).slice(0, MADE_BEFORE)) if (kid.goal) this.#writeCover(kid);
+  }
+
+  /** A browser measures only what is on the page. */
+  #measuring({ element: { style } }: View, act: () => void) {
+    const { display, opacity } = style;
+    if (display) Object.assign(style, { display: '', opacity: '0' });
+    act();
+    if (display) Object.assign(style, { display, opacity });
+  }
+
+  #writeHead(node: Node, head: HTMLElement) {
     const { card } = node;
     const { state } = card;
     const tag = [
@@ -122,28 +262,68 @@ export class Cards {
       `<span class="unseen">${countDone(node)}</span>`,
     ];
     const hasTag = !!(card.label || state);
+    const isCover = head.matches('.cover');
+    const farSign = state && isCover ? `<i class="sign from-far ${escapeHtml(state.sign)}"></i>` : '';
     // A name of code may be cut at its joints.
     const title = escapeHtml(card.title).replace(/([:_.])(?=\w)|([a-z])(?=[A-Z])/g, '$&<wbr>');
     const isCode = !/\s/.test(card.title) && /[_:(]/.test(card.title);
-    view.head.style.width = `${node.headWidth}px`;
-    view.head.innerHTML = [
+    const size = ['', 'long', 'longer'][LONG_TITLES.filter(letters => card.title.length > letters).length];
+    const look = [isCode && 'code', size].filter(Boolean).join(' ');
+    head.innerHTML = [
+      farSign,
       hasTag ? `<p class="tag">${tag.filter(Boolean).join('')}</p>` : '',
-      `<h2${isCode ? ' class="code"' : ''}>${title}</h2>`,
-      card.summary.html ? `<p class="lead">${card.summary.html}</p>` : '',
+      `<h2${look && ` class="${look}"`}>${title}</h2>`,
+      card.summary.html
+        ? `<p class="lead${card.summary.text.length > LONG_SENTENCE ? ' long' : ''}">${card.summary.html}</p>`
+        : '',
     ].join('');
-    view.title = view.head.querySelector('h2');
-    view.lead = view.head.querySelector('.lead');
-    view.tag = view.head.querySelector('.tag');
   }
 
   #writeBody(node: Node, view: View) {
     const { body, brought } = node.card;
     view.body.innerHTML = body.html;
     for (const button of view.body.querySelectorAll('.copy')) button.textContent = this.#words.copy;
+    this.#showLanguage(view.body);
+    for (const said of view.body.querySelectorAll('.said > span')) said.textContent = this.#words.said;
     for (const link of view.body.querySelectorAll('.open')) link.textContent = this.#words.open;
+    if (this.#layout.isTall)
+      for (const table of view.body.querySelectorAll('table'))
+        if (table.rows[0]!.cells.length > MOST_COLUMNS) stackRows(table);
     if (!brought || node.up?.card.brought) return;
-    const line = newElement('p', brought.isOld ? 'brought old' : 'brought', view.body);
+    const foot = view.body.querySelector<HTMLElement>('.foot') ?? newElement('p', 'foot', view.body);
+    const line = newElement('span', brought.isOld ? 'brought old' : 'brought', foot);
     line.textContent = `${brought.isOld ? this.#words.isOld : this.#words.readOn} ${brought.day}`;
+  }
+
+  /** Where the same code is in several languages, only the one that the reader chose is there. */
+  #showLanguage(body: HTMLElement) {
+    for (const either of body.querySelectorAll('.either')) {
+      const parts = [...either.querySelectorAll<HTMLElement>(':scope > div')];
+      if (!parts.some(({ dataset }) => dataset.language === this.language)) continue;
+      for (const part of parts) part.hidden = part.dataset.language !== this.language;
+      for (const button of either.querySelectorAll<HTMLElement>(':scope > p button'))
+        button.ariaPressed = String(button.dataset.language === this.language);
+    }
+  }
+
+  /** The title of each card of a list, its state and its sentence, beside it. The card itself is the button. */
+  #writeRows(node: Node, view: View) {
+    const { title, says, titleLines, saysLines } = this.#layout.list;
+    const rows = node.kids.flatMap(kid => {
+      if (!kid.row) return [];
+      const [left, top, width, height] = kid.row;
+      const { state, summary } = kid.card;
+      const place = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+      const isAlert = state?.sign === 'alert' ? ' class="alert"' : '';
+      const sign = state
+        ? `<em${isAlert}><i class="sign ${escapeHtml(state.sign)}"></i>${escapeHtml(state.label)}</em> `
+        : '';
+      const said = sign || summary.text ? `<span>${sign}${escapeHtml(summary.text)}</span>` : '';
+      const address = escapeHtml(hashOf(kid));
+      return `<a href="${address}" tabindex="-1" style="${place}"><b>${escapeHtml(kid.card.title)}</b>${said}</a>`;
+    });
+    view.rows.innerHTML = rows.join('');
+    view.rows.style.cssText = `font-size:${says}px;--title:${title}px;--title-lines:${titleLines};--says-lines:${saysLines}`;
   }
 
   /**
@@ -151,66 +331,152 @@ export class Cards {
    * makes big letters: it is as narrow as its longest word, and widens until its lines have room.
    */
   #sizeFromFar(node: Node, view: View) {
-    const { head, title, lead, tag } = view;
+    const { cover } = view;
+    const title = cover.querySelector('h2')!;
+    const [lead, tag] = [cover.querySelector<HTMLElement>('.lead'), cover.querySelector('.tag')];
     const [, top, width, room] = node.farArea;
     // On a phone its words begin just under its title seen from near.
     const height = node.isText && this.#layout.isTall ? view.body.offsetTop - top - 6 : room;
-    title!.style.width = 'min-content';
-    const longestWord = title!.offsetWidth;
-    title!.style.width = '';
+    title.style.width = 'min-content';
+    // A browser says 80 for 80.4, and would cut the word.
+    const longestWord = title.offsetWidth + 1;
+    title.style.width = '';
 
     view.farTag = node.isTiny ? 0 : 1;
-    view.lift = node.isTiny && tag ? title!.offsetTop : 0;
+    // Its state is seen from anywhere: the sign takes the place of the line above the title.
+    const lift = node.isTiny && tag && !view.sign ? title.offsetTop : 0;
     const most = this.#layout.isTall ? 2.9 : node.isPicture ? 2 : 2.85;
     const biggest = width / Math.max(longestWord, width / most);
     /** How big the letters are when all this has room. Its lines depend on it, so it is looked for. */
-    const fit = (last: HTMLElement, least: number): number => {
-      for (let scale = biggest; ; scale *= 0.93) {
-        head.style.width = `${width / scale}px`;
-        if ((last.offsetTop + last.offsetHeight - view.lift) * scale <= height) return scale;
-        if (scale < least) return 0;
-      }
-    };
+    const fit = (last: HTMLElement, least: number): number =>
+      biggestThat(least, biggest, 0.03, scale => {
+        cover.style.width = `${width / scale}px`;
+        return ((last.offsetTop + last.offsetHeight - lift) * scale) / height;
+      });
     const withLead = lead && !node.isTiny ? fit(lead, node.isPicture ? 1.35 : 2.2) : 0;
     view.farLead = withLead ? 1 : 0;
-    view.farScale = withLead || fit(title!, 0.5) || 0.5;
-    view.farWidth = width / view.farScale;
+    view.farScale = withLead || fit(title, 0.5) || 0.5;
+    cover.style.width = `${width / view.farScale}px`;
+    view.coverTitle = title.offsetTop;
+    view.farTop = top + (view.coverTitle - lift) * view.farScale;
   }
 
-  #sizeFromNear(node: Node, view: View, height: number) {
-    const { height: H, isTall } = this.#layout;
-    if (node.headScale === 1.9) node.headScale = Math.min(1.9, (H - 130) / height);
-    view.headX = isTall ? 50 : 60;
-    view.headY = 50;
-  }
-
-  /** The words are as big as their room allows. */
-  #sizeBody(node: Node, view: View, headHeight: number) {
+  /** The words are as big as their room allows, and never too small to be read. Returns how much they take. */
+  #sizeBody(node: Node, view: View): number {
     const { style } = view.body;
     style.display = node.bodyArea ? '' : 'none';
-    if (!node.bodyArea) return;
-    const { height: H, isTall } = this.#layout;
-    const [left, wantedTop, width, height] = node.bodyArea;
-    const belowHead = view.headY + headHeight * node.headScale + 26;
-    const top = !wantedTop || isTall ? Math.max(wantedTop, belowHead) : wantedTop;
-    const last = H - 50 - (view.more.hidden ? 0 : 90);
-    const bottom = !height ? last : isTall ? height : top + height;
-    const isShared = !view.more.hidden || !!node.card.drawing || !!this.#tree.wantedKids(node).length;
+    style.maxHeight = '';
+    if (!node.bodyArea) return 0;
+    const { letters: least, isTall } = this.#layout;
+    const [left, top, width, height] = node.bodyArea;
     Object.assign(style, { left: `${left}px`, top: `${top}px`, width: `${width}px` });
+    const isAlone = !node.card.drawing && !this.#tree.wantedKids(node).length;
+    const most = isAlone ? (isTall ? 38 : 36) : isTall ? least : 27;
     const code = [...view.body.querySelectorAll('pre')];
-    for (let size = isTall || !isShared ? 36 : 27; size > 11; --size) {
-      style.fontSize = `${size}px`;
-      const fits =
-        view.body.offsetHeight <= bottom - top && code.every(c => c.scrollWidth <= c.clientWidth + 1);
-      if (fits) break;
-    }
+    const tables = [...view.body.querySelectorAll('table')];
+    const isTooWide = (table: HTMLTableElement) => table.offsetWidth > width + 1;
+    style.fontSize = `${least}px`;
+    for (const table of tables) if (isTooWide(table)) stackRows(table);
+    // By whole numbers: the browser then knows the shape of most words from the other cards.
+    biggestThat(least, most, 1, letters => {
+      style.fontSize = `${letters}px`;
+      for (const lines of code) sizeCode(lines);
+      return tables.some(isTooWide) ? 2 : view.body.offsetHeight / height;
+    });
+    return view.body.offsetHeight;
   }
 
   // ------------------------------------------------------------------------------------------ one image
 
-  paint(here: Node, time: number) {
-    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, shift: [0, 0] }, here, time);
+  /**
+   * To draw every word again for each image would take all the time there is. While one moves over the map, the cards
+   * stay as they were drawn a moment ago, and the graphics card moves and stretches them all at once.
+   * `isArranging`: they also go to other places on the map.
+   */
+  paint(here: Node, seconds: number, isMoving: boolean, isArranging: boolean) {
+    this.#seconds += seconds;
+    const isDue = this.#isDue(seconds) || isArranging;
+    this.#moveSheet(isDue);
+    if (!isDue) {
+      this.isWriting = true;
+      return;
+    }
+    this.isWriting = false;
+    this.#missing = [];
+    this.#followMouse(this.#seconds);
+    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here);
     this.#paintLines(here);
+    // Who wants no movement sees none that a long image could stop.
+    this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
+    this.#seconds = 0;
+  }
+
+  get #view(): Drawn {
+    const { x, y, scale, region } = this.#camera;
+    return { x, y, scale, middle: [region.x + region.width / 2, region.y + region.height / 2] };
+  }
+
+  /** Whether the picture of the cards is no longer good enough for this view, or there is time to draw it again. */
+  #isDue(seconds: number): boolean {
+    const { x, y, scale } = this.#view;
+    const rest = this.#rest;
+    const now = JSON.stringify(this.#view);
+    rest.map = now === rest.view ? rest.map + seconds : 0;
+    rest.view = now;
+    const drawn = this.#drawn;
+    const stretch = scale / drawn.scale;
+    const isFar =
+      Math.abs(x - drawn.x) * scale > MARGIN * innerWidth ||
+      Math.abs(y - drawn.y) * scale > MARGIN * innerHeight;
+    return this.#isStill || isFar || stretch > STRETCH.in || stretch < 1 / STRETCH.out || rest.map > REST;
+  }
+
+  /** Puts what is drawn where it is now seen. */
+  #moveSheet(isDrawn: boolean) {
+    const view = this.#view;
+    if (isDrawn) this.#drawn = view;
+    const drawn = this.#drawn;
+    this.#stretch = view.scale / drawn.scale;
+    const left = view.middle[0] + (drawn.x - view.x) * view.scale - drawn.middle[0] * this.#stretch;
+    const top = view.middle[1] + (drawn.y - view.y) * view.scale - drawn.middle[1] * this.#stretch;
+    const transform = `translate(${left}px,${top}px) scale(${this.#stretch})`;
+    if (this.#sheet.style.transform !== transform) this.#sheet.style.transform = transform;
+  }
+
+  /** What a few milliseconds allow, and one cover or the words of one card at least: the next image takes the rest. */
+  #writeMissing(most: number) {
+    const start = performance.now();
+    const isLate = () => performance.now() - start > most;
+    for (const { node, isRead } of this.#missing.sort((a, b) => b.size - a.size)) {
+      this.#writeCover(node);
+      if (isLate()) return;
+      if (isRead) this.#writeWords(node);
+      if (isLate()) return;
+    }
+  }
+
+  /** On the way, the cards stay as they are drawn: what would change little by little would stay half done. */
+  get #isAtOnce(): boolean {
+    return this.#isStill || !this.#rest.map;
+  }
+
+  /** What was written before the eyes of the reader comes softly. */
+  #appear(share: number): number {
+    if (share === 1 || this.#isAtOnce) return 1;
+    this.isWriting = true;
+    return Math.min(1, share + this.#seconds / APPEAR);
+  }
+
+  /**
+   * Words are there, or they are not, and what is between the two lasts a moment. If it depended on the zoom, a map at
+   * rest would show them half erased, or those from far under those from near.
+   */
+  #turned(was: number | undefined, isThere: boolean): number {
+    const goal = Number(isThere);
+    const step = this.#isAtOnce ? 1 : this.#seconds / TURN;
+    const share = was === undefined ? goal : was + clamp(-step, goal - was, step);
+    if (share !== goal) this.isWriting = true;
+    return share;
   }
 
   hide(node: Node) {
@@ -218,6 +484,7 @@ export class Cards {
     if (!view) return;
     if (view.isOn) {
       view.isOn = false;
+      view.seen = {};
       view.element.style.display = 'none';
       if (this.#drawings.living === node) this.#drawings.stop();
     }
@@ -227,114 +494,217 @@ export class Cards {
     }
   }
 
-  #paint(node: Node, around: Around, here: Node, time: number) {
+  #paint(node: Node, around: Around, here: Node) {
     const { scale, region } = this.#camera;
     const [left, top, width] = node.place!;
     const w = width * scale;
-    const h = this.#layout.tallness(w);
+    const unit = w / this.#layout.width;
+    const paper = this.#layout.heightOf(node);
+    const h = paper * unit;
     /** 1 when the card fills the map. */
     const size = scale / this.#camera.scaleOf(node);
     const isRoot = node === this.#tree.root;
     const nearness = isRoot ? 1 : smooth(0.42, 0.8, size);
     // Seen in a card that is itself far, it is a part of a picture, and moves with it.
-    const own = this.#float(node, nearness, w, time);
-    const dx = around.shift[0] + own[0] * around.nearness;
-    const dy = around.shift[1] + own[1] * around.nearness;
-    const x = (left - this.#camera.x) * scale + region.x + region.width / 2 + dx;
-    const y = (top - this.#camera.y) * scale + region.y + region.height / 2 + dy;
+    const atX = (left - this.#camera.x) * scale + region.x + region.width / 2;
+    const atY = (top - this.#camera.y) * scale + region.y + region.height / 2;
+    const own = this.#pulled(atX, atY, w, h, nearness);
+    const drawn = this.#drawn;
+    // By whole pixels: its letters would else tremble. Not with a layer for each card, as `will-change` gives:
+    // the browser keeps it as big as the card is on its own, and a phone has no memory for a map of them.
+    const [dx, dy] = ([0, 1] as const).map(
+      i => around.shift[i] + Math.round(own[i] * around.nearness * devicePixelRatio) / devicePixelRatio,
+    ) as [number, number];
+    const [x, y] = [atX + dx, atY + dy];
 
-    const isOut = x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0;
-    const opacity = around.opacity * smooth(SMALLEST, SMALLEST * 2, w);
+    const [sideX, sideY] = [MARGIN * innerWidth, MARGIN * innerHeight];
+    const isOut = x > innerWidth + sideX || y > innerHeight + sideY || x + w < -sideX || y + h < -sideY;
+    node.seen = this.#turned(isOut ? undefined : node.seen, w > SMALLEST);
+    const opacity = around.opacity * node.seen;
     if (opacity < 0.02 || isOut) {
       this.hide(node);
       return;
     }
-    let view = this.viewOf(node);
+    const view = this.viewOf(node);
     if (!view.isOn) {
       view.isOn = true;
       view.element.style.display = '';
     }
-    if (!view.isFilled && w > SMALLEST_READ) view = this.#fill(node);
+    const isRead = nearness > 0;
+    if (w > SMALLEST_READ && (!view.isCovered || (isRead && !view.isWritten))) {
+      this.#missing.push({ node, isRead, size: node === here ? Infinity : w });
+      this.isWriting = true;
+    }
     view.isLit = true;
-    view.screen = [x, y, w, h];
-    const unit = w / this.#layout.width;
-    Object.assign(view.element.style, {
-      width: `${this.#layout.width}px`,
-      height: `${this.#layout.height}px`,
-      transform: `translate(${x}px,${y}px) scale(${unit})`,
-      opacity: String(opacity),
-    });
+    const drawnUnit = (width * drawn.scale) / this.#layout.width;
+    view.place = [
+      (left - drawn.x) * drawn.scale + drawn.middle[0] + dx,
+      (top - drawn.y) * drawn.scale + drawn.middle[1] + dy,
+      width * drawn.scale,
+      paper * drawnUnit,
+    ];
+    const zIndex = node.depth * 4 + (node.unrolled || node.reach ? 2 : 0);
+    view.put(this.#layout.width, paper, drawnUnit, zIndex, opacity);
     view.element.classList.toggle('here', node === here);
+    view.element.classList.toggle('wide', w > WIDE * innerWidth);
     // One enters a card before one enters what is in it.
-    view.setInert(around.nearness < 0.5);
-    if (view.isFilled) {
-      if (Math.abs(nearness - view.nearness) > 0.001) this.#comeNear(node, view, nearness);
-      if (node.drawingArea) this.#paintDrawing(node, view, size);
+    view.setInert(!around.isNear);
+    if (view.isCovered) {
+      // The title takes longer than the rest: it would else become smaller in a card that becomes bigger.
+      const way = isRoot ? 1 : smooth(0.28, 0.85, size);
+      if (Math.abs(nearness - view.nearness) + Math.abs(way - view.way) > 0.001)
+        this.#comeNear(node, view, nearness, way);
       this.#paintWords(node, view, size, unit);
+      if (node.drawingArea) this.#paintDrawing(node, view, size);
+      this.#cutPaper(node, view);
     }
 
-    const shown = isRoot || node.isPicture ? 1 : smooth(0.45, 0.85, size);
-    const inside: Around = { opacity: opacity * shown, nearness, shift: [dx, dy] };
-    for (const kid of node.kids)
-      if (shown > 0.02 && kid.goal) this.#paint(kid, inside, here, time);
+    const shown = isRoot || node.isPicture ? 1 : (view.seen.near ?? 0);
+    const isCut = this.#isCut(node);
+    const long = node.kids.find(kid => kid.unrolled || kid.reach);
+    for (const kid of node.kids) {
+      // What is further down than the paper goes is not there yet.
+      const end = kid.box ? kid.box[1] + this.#layout.tallness(kid.box[2]) : 0;
+      let isThere = isCut ? smooth(10, 40, paper - end) : 1;
+      // A long card lies over those below it: nothing of them comes out from under it.
+      if (long && kid !== long && this.#isOver(long, kid))
+        isThere *= 1 - Math.max(long.unrolled, long.reach ? 1 : 0);
+      const inside: Around = {
+        opacity: opacity * shown * isThere,
+        nearness,
+        isNear: !!view.isNear,
+        shift: [dx, dy],
+      };
+      if (inside.opacity > 0.02 && kid.goal) this.#paint(kid, inside, here);
       else this.hide(kid);
+    }
   }
 
-  /** A card that nobody reads floats a little, each in its own way. */
-  #float(node: Node, nearness: number, width: number, time: number): [number, number] {
+  /** Whether the paper of the first, once it is unrolled, goes over the second. */
+  #isOver({ box: a }: Node, { box: b }: Node): boolean {
+    return !!a && !!b && b[1] > a[1] && a[0] < b[0] + b[2] && b[0] < a[0] + a[2];
+  }
+
+  #isCut(node: Node): boolean {
+    return node.unrolled < 1 && node.length > this.#layout.height;
+  }
+
+  /** Nothing goes over the end of the paper. */
+  #cutPaper(node: Node, view: View) {
+    const end = this.#isCut(node) ? this.#layout.heightOf(node) : 0;
+    if (view.end === end) return;
+    view.end = end;
+    view.element.classList.toggle('cut', !!end);
+    view.body.style.maxHeight = end ? `${Math.max(0, end - 40 - (node.bodyArea?.[1] ?? 0))}px` : '';
+    const rows = node.kids.filter(kid => kid.row);
+    for (const [i, { row }] of rows.entries())
+      (view.rows.children[i] as HTMLElement).hidden = !!end && row![1] + row![3] > end - 25;
+  }
+
+  #followMouse(seconds: number) {
+    const hand = this.#hand;
+    const rest = this.#rest;
+    const share = 1 - Math.exp(-seconds * 10);
+    rest.mouse += seconds;
+    if (this.mouse) {
+      if (Math.hypot(hand.x - this.mouse[0], hand.y - this.mouse[1]) > 1) rest.mouse = 0;
+      // It comes in where it is: it crosses nothing on its way there.
+      const way = hand.force < 0.01 ? 1 : share;
+      hand.x = mix(hand.x, this.mouse[0], way);
+      hand.y = mix(hand.y, this.mouse[1], way);
+    }
+    // Under a map that moves, the cards would all be drawn again for each image.
+    hand.force = mix(hand.force, this.mouse && rest.map > REST ? 1 : 0, share);
+  }
+
+  /**
+   * A card seen from far comes a little towards the mouse, when it is over it or beside it. Nothing else moves: with a
+   * mouse at rest, the map is a picture.
+   */
+  #pulled(x: number, y: number, width: number, height: number, nearness: number): [number, number] {
     if (this.#isStill || nearness === 1) return [0, 0];
-    const seed = seedOf(node.card.address);
-    const share = (1 - nearness) * Math.min(1, width / 160);
-    const depth = 0.6 + seed;
-    const [mx, my] = this.mouse;
-    return [
-      share * (Math.cos(time * 0.4 + seed * 12.56) * 2.5 - (mx - 0.5) * 14 * depth),
-      share * (Math.sin(time * 0.55 + seed * 6.28) * 4.5 - (my - 0.5) * 10 * depth),
-    ];
+    const right = (this.#hand.x - x - width / 2) / (width / 2 + REACH);
+    const down = (this.#hand.y - y - height / 2) / (height / 2 + REACH);
+    // None in the middle of the card, the most near its edge, none again further away.
+    const pull = PULL * Math.max(0, 1 - right ** 2 - down ** 2);
+    const share = pull * this.#hand.force * (1 - nearness) * Math.min(1, width / 160);
+    return [right * share, down * share];
   }
 
-  /** Between far and near, the head goes from one place to the other, and the rest appears. */
-  #comeNear(node: Node, view: View, nearness: number) {
-    view.nearness = nearness;
-    const [left, top] = node.farArea;
-    view.scale = mix(view.farScale, node.headScale, nearness);
-    const x = mix(left, view.headX, nearness);
-    const y = mix(top - view.lift * view.farScale, view.headY, nearness);
-    view.head.style.transform = `translate(${x}px,${y}px) scale(${view.scale})`;
-    view.head.style.width = `${nearness < TURN ? view.farWidth : node.headWidth}px`;
-    const isRead = smooth(0.55, 1, nearness) > 0.6;
-    for (const part of [view.body, view.more]) part.style.pointerEvents = isRead ? '' : 'none';
-    view.enter.style.display = nearness > 0.5 ? 'none' : '';
+  /** Between far and near, the title goes from one place to the other, and the rest appears. */
+  #comeNear(node: Node, view: View, nearness: number, way: number) {
+    Object.assign(view, { nearness, way });
+    view.scale = mix(view.farScale, node.headScale, way);
+    const x = mix(node.farArea[0], this.#layout.isTall ? 50 : 60, way);
+    const y = mix(view.farTop, 50 + view.headTitle * node.headScale, way);
+    // The titles of the cover and of the head are at the same place, and as big, at every moment.
+    for (const [part, titleTop] of [
+      [view.cover, view.coverTitle],
+      [view.head, view.headTitle],
+    ] as const)
+      part.style.transform = `translate(${x}px,${y - titleTop * view.scale}px) scale(${view.scale})`;
+    // A sentence keeps its own size: its lines are cut for it, and would else go out of the card.
+    for (const [part, scale] of [
+      ['cover', view.farScale],
+      ['head', node.headScale],
+    ] as const) {
+      const lead = view.part(part, '.lead');
+      if (lead) lead.style.transform = `scale(${scale / view.scale})`;
+    }
+  }
+
+  /** One reads a card, or sees it from far. What it does under a finger follows. */
+  #turnTo(view: View, isNear: boolean) {
+    if (view.isNear === isNear) return;
+    view.isNear = isNear;
+    for (const part of [view.body, view.rows, view.more]) part.style.pointerEvents = isNear ? '' : 'none';
+    view.enter.style.display = isNear ? 'none' : '';
   }
 
   #paintDrawing(node: Node, view: View, size: number) {
     const isLive = this.#drawings.living === node;
-    const { nearness } = view;
+    const { near = 0 } = view.seen;
+    // A card too small for a picture is only a title, until one comes near.
+    const shown = node.isPicture ? 1 : near;
     // Without a living drawing the picture stays, until the reader is inside one of its cards.
-    view.setOpacity(view.far, isLive ? 1 - smooth(0.25, 0.6, nearness) : 1 - smooth(1.6, 2.8, size));
+    view.setOpacity(view.far, shown * (isLive ? 1 - smooth(0.5, 1, near) : 1 - smooth(1.6, 2.8, size)));
     if (!isLive) return;
-    const near = smooth(0.3, 0.65, nearness);
-    view.setOpacity(view.near, near);
-    view.near.style.pointerEvents = near > 0.8 ? '' : 'none';
+    view.setOpacity(view.near, smooth(0, 0.5, near));
+    view.near.style.pointerEvents = view.isNear ? '' : 'none';
   }
 
   /** Words too small to be read are not shown; nor are those of a card when the reader is far inside it. */
   #paintWords(node: Node, view: View, size: number, unit: number) {
-    const pixel = view.scale * unit;
-    const isComing = smooth(0.4, 1, view.nearness);
-    const around = node.up ? 1 - smooth(1.6, 2.8, size) : 1 - smooth(1.25, 2.2, size);
-    view.setOpacity(view.lead, mix(view.farLead, 1, isComing) * smooth(7, 9.5, 30 * pixel));
-    view.setOpacity(view.tag, mix(view.farTag, 1, isComing) * smooth(6, 8, 25 * pixel));
-    // Its lines are cut elsewhere from far and from near: the change is made while nobody sees it.
-    const turning = node.up ? smooth(0, 0.1, Math.abs(view.nearness - TURN)) : 1;
-    view.setOpacity(view.head, around * turning * smooth(4, 7, 62 * pixel));
-    const rest = smooth(0.55, 1, view.nearness);
-    const isSeen = node.isPicture && node.isText ? smooth(70, 130, view.screen[2]) : 0;
-    view.setOpacity(view.body, around * Math.max(rest, isSeen));
-    view.setOpacity(view.more, around * rest);
+    // With nothing inside, there is nowhere further to go: one zooms to read its words.
+    const isLast = !node.kids.length && !node.drawingArea;
+    const around = isLast ? 1 : node.up ? 1 - smooth(1.6, 2.8, size) : 1 - smooth(1.25, 2.2, size);
+    view.coverShare = this.#appear(view.coverShare);
+    if (view.isWritten) view.wordsShare = this.#appear(view.wordsShare);
+    // It is left from a little further than it is read: a finger that trembles does not make it blink.
+    this.#turnTo(view, view.isWritten && size > (view.isNear ? READ - 0.03 : READ));
+    const { seen } = view;
+    seen.near = this.#turned(seen.near, !!view.isNear);
+    // Its title stays: the second lies over the first before that one goes. Its sentence has other lines from near:
+    // one goes, and then the other comes.
+    const [first, second] = [smooth(0, 0.5, seen.near), smooth(0.5, 1, seen.near)];
+    // In a list its title is beside it already, until that one goes away.
+    const isSaid = node.row ? smooth(0.13, 0.26, size) : 1;
+    seen.title = this.#turned(seen.title, 62 * view.scale * unit > 5.5);
+    seen.lead = this.#turned(seen.lead, !!view.farLead && 30 * view.farScale * unit > 8.2);
+    seen.tag = this.#turned(seen.tag, !!view.farTag && 25 * view.scale * unit > 7);
+    view.setOpacity(view.cover, around * isSaid * seen.title * (1 - second) * view.coverShare);
+    view.setOpacity(view.head, around * isSaid * seen.title * first);
+    view.setOpacity(view.part('cover', '.lead'), seen.lead * (1 - first));
+    view.setOpacity(view.part('cover', '.tag'), seen.tag);
+    view.setOpacity(view.sign, 1 - seen.tag);
+    view.setOpacity(view.part('head', '.lead'), second);
+    const least = node.row ? 32 : 70;
+    seen.picture = this.#turned(seen.picture, node.isPicture && view.place[2] * this.#stretch > least);
+    view.setOpacity(view.body, around * Math.max(second, node.isText ? seen.picture : 0) * view.wordsShare);
+    view.setOpacity(view.rows, around * Math.max(second, seen.picture) * view.coverShare);
+    view.setOpacity(view.more, around * second);
     const visibility = around < 0.01 ? 'hidden' : '';
-    for (const part of [view.head, view.body, view.picture])
-      if (part.style.visibility !== visibility) part.style.visibility = visibility;
+    if (view.picture.style.visibility !== visibility) view.picture.style.visibility = visibility;
   }
 
   /** From each point of a drawing to the card that tells about it. */
@@ -346,7 +716,7 @@ export class Cards {
       if (this.#lines.firstChild) this.#lines.replaceChildren();
       return;
     }
-    const [X, Y, width] = view.screen;
+    const [X, Y, width] = view.place;
     const unit = width / this.#layout.width;
     const [left, top, w, h] = node.drawingArea!;
     const marks = this.#layout.onDrawing(node).flatMap(({ node: card, spot }) => {
@@ -354,14 +724,14 @@ export class Cards {
       if (!to?.isOn) return [];
       const px = X + (left + spot[0] * w) * unit;
       const py = Y + (top + spot[1] * h) * unit;
-      const [x, y, cw, ch] = to.screen;
+      const [x, y, cw, ch] = to.place;
       const [ex, ey] = [clamp(x + 6, px, x + cw - 6), clamp(y + 6, py, y + ch - 6)];
       return [`<line x1="${px}" y1="${py}" x2="${ex}" y2="${ey}"/><circle cx="${px}" cy="${py}" r="4"/>`];
     });
     this.#lines.innerHTML = marks.join('');
     Object.assign(this.#lines.style, {
       opacity: String(opacity),
-      zIndex: String(node.depth * 2 + 1),
+      zIndex: String(node.depth * 4 + 3),
       color: getComputedStyle(view.element).color,
     });
   }
@@ -371,25 +741,54 @@ export class Cards {
     return smooth(0.75, 1, view.nearness) * (1 - smooth(1.3, 1.8, size));
   }
 
-  /** While nothing moves, writes the cards nobody has seen yet, for a few milliseconds: no flight waits for one. */
-  makeAhead() {
-    const { nodes } = this.#tree;
+  /**
+   * While nothing moves, and the mouse neither, writes the cards nobody has seen yet, for a few milliseconds: first
+   * those one may enter from here and what is in them, then all the others.
+   */
+  makeAhead(here: Node) {
+    if (Math.min(this.#rest.map, this.#rest.mouse) < IDLE) return;
     const start = performance.now();
-    while (performance.now() - start < 5) {
-      while (
-        this.#next < nodes.length &&
-        (!nodes[this.#next]!.goal || this.#views.get(nodes[this.#next]!)?.isFilled)
-      )
-        ++this.#next;
-      const node = nodes[this.#next];
-      if (!node || this.#next > MADE_AHEAD) return;
-      const { style } = this.viewOf(node).element;
-      const { display } = style;
-      Object.assign(style, { opacity: '0', display: '' });
-      this.#fill(node);
-      style.display = display;
+    const isLate = () => performance.now() - start > 5;
+    const near = this.#tree.wantedKids(here);
+    for (const node of [...near, ...near.flatMap(kid => this.#tree.wantedKids(kid))]) {
+      if (isLate()) return;
+      if (node.goal) this.#writeCover(node);
+    }
+    for (const node of near) {
+      if (isLate()) return;
+      if (node.goal) this.#writeWords(node);
+    }
+    const { nodes } = this.#tree;
+    for (; this.#next < Math.min(nodes.length, MADE_AHEAD); ++this.#next) {
+      if (isLate()) return;
+      const node = nodes[this.#next]!;
+      if (node.goal) this.#writeCover(node);
     }
   }
+}
+
+/**
+ * The biggest size, by steps from the least, with which words take no more than their room. Or 0, and they have the
+ * least. `shareOf` gives them a size and says how much of the room they take. Each time the browser lays them all out,
+ * which takes long on a phone: as they take about the square of their size, one goes at once near to the answer.
+ */
+function biggestThat(least: number, most: number, step: number, shareOf: (size: number) => number): number {
+  const first = Math.min(least, most);
+  let [size, share] = [first, shareOf(first)];
+  if (share > 1) return 0;
+  const last = Math.floor((most - first) / step);
+  let [good, bad] = [0, last + 1];
+  for (let tries = 0; bad - good > 1; ++tries) {
+    const guess = tries < 3 ? (size / Math.sqrt(share) - first) / step : (good + bad) / 2;
+    const next = clamp(good + 1, Math.floor(guess), bad - 1);
+    size = first + next * step;
+    share = shareOf(size);
+    if (share > 1) bad = next;
+    else good = next;
+  }
+  const biggest = first + good * step;
+  if (size !== biggest) shareOf(biggest);
+  return biggest;
 }
 
 /** "2/5", for one who hears the page. */
@@ -399,9 +798,20 @@ function countDone({ kids }: Node): string {
   return `${states.filter(state => state.sign === 'full').length}/${states.length}`;
 }
 
-/** Between 0 and 1, and always the same for a card. */
-function seedOf(address: string): number {
-  let hash = 7;
-  for (let i = 0; i < address.length; ++i) hash = (hash * 31 + address.charCodeAt(i)) | 0;
-  return (hash >>> 0) / 2 ** 32;
+/** Its lines stay whole while its letters can be read. Then they go on under one another. */
+function sizeCode(code: HTMLElement) {
+  code.classList.remove('folded');
+  for (const size of CODE_SIZES) {
+    code.style.fontSize = `${size}em`;
+    if (code.scrollWidth <= code.clientWidth + 1) return;
+  }
+  code.classList.add('folded');
+}
+
+/** A table that is too wide: each value goes on a line of its own, after the name of its column. */
+function stackRows(table: HTMLTableElement) {
+  const [head, ...rows] = table.rows;
+  table.classList.add('stacked');
+  for (const row of rows)
+    for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head!.cells[i]?.textContent ?? '';
 }

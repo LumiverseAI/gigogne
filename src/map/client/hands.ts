@@ -14,12 +14,17 @@ export interface Wishes {
   beside(step: 1 | -1): void;
   whole(): void;
   search(): void;
-  mouse(x: number, y: number): void;
+  /** Where the mouse is now, in pixels; null when it left the page. */
+  mouse(at: [number, number] | null): void;
 }
 
 /** A finger that moves less than this, in pixels, is a click. */
 const STILL = 6;
 const KEY_ZOOM = 1.5;
+/** After so many milliseconds without a turn of the wheel, the next one is another gesture. */
+const PAUSE = 220;
+/** The speed of a finger is that of its last movements, for as many milliseconds. */
+const LAST_MOVES = 90;
 
 export class Hands {
   readonly #map = byId('map');
@@ -28,6 +33,10 @@ export class Hands {
   readonly #fingers = new Map<number, [number, number]>();
   #grip: { distance: number; middle: [number, number] } | null = null;
   #hasMoved = false;
+  /** The last places of the finger, to know how fast it goes when it lets go. */
+  #trail: { y: number; time: number }[] = [];
+  /** What the wheel does until it pauses: it turns the page of a long card, or it zooms. */
+  #wheel = { time: -Infinity, isTurning: false };
 
   constructor(camera: Camera, wishes: Wishes) {
     this.#camera = camera;
@@ -66,31 +75,48 @@ export class Hands {
       if (target.closest('input, video') || isForDrawing) return;
       this.#fingers.set(event.pointerId, [event.clientX, event.clientY]);
       this.#grip = null;
+      this.#trail = [];
+      this.#camera.stopPage();
     });
     addEventListener('pointermove', event => {
-      this.#wishes.mouse(event.clientX / innerWidth, event.clientY / innerHeight);
-      this.#move(event.pointerId, [event.clientX, event.clientY]);
+      if (event.pointerType === 'mouse') this.#wishes.mouse([event.clientX, event.clientY]);
+      this.#move(event.pointerId, [event.clientX, event.clientY], event.timeStamp);
     });
+    document.documentElement.addEventListener('pointerleave', () => this.#wishes.mouse(null));
     const lift = (event: PointerEvent) => {
       this.#fingers.delete(event.pointerId);
       this.#grip = null;
       if (this.#fingers.size) return;
       this.#map.classList.remove('held');
-      if (this.#hasMoved) this.#wishes.letGo();
+      if (!this.#hasMoved) return;
+      this.#camera.letGo(this.#speedAt(event.timeStamp));
+      this.#wishes.letGo();
     };
     addEventListener('pointerup', lift);
     addEventListener('pointercancel', lift);
   }
 
-  #move(finger: number, to: [number, number]) {
+  /** In pixels for a second. A finger that rested before it let go has none. */
+  #speedAt(now: number): number {
+    const last = this.#trail.filter(({ time }) => now - time < LAST_MOVES);
+    const [from, to] = [last[0], last.at(-1)];
+    return from && to && to.time > from.time ? ((to.y - from.y) * 1000) / (to.time - from.time) : 0;
+  }
+
+  #move(finger: number, to: [number, number], time: number) {
     const from = this.#fingers.get(finger);
     if (!from) return;
-    if (!this.#hasMoved && Math.hypot(to[0] - from[0], to[1] - from[1]) < STILL) return;
+    const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+    if (!this.#hasMoved) {
+      if (Math.hypot(dx, dy) < STILL) return;
+      this.#camera.grab(dx, dy);
+    }
     this.#hasMoved = true;
+    this.#trail = [...this.#trail.slice(-8), { y: to[1], time }];
     this.#map.classList.add('held');
     this.#fingers.set(finger, to);
     if (this.#fingers.size === 1) {
-      this.#camera.pan(to[0] - from[0], to[1] - from[1]);
+      this.#camera.pan(dx, dy);
       return;
     }
     const [a, b] = [...this.#fingers.values()] as [[number, number], [number, number]];
@@ -106,6 +132,13 @@ export class Hands {
       event => {
         event.preventDefault();
         const pixels = event.deltaY * (event.deltaMode ? 30 : 1);
+        if (event.timeStamp - this.#wheel.time > PAUSE)
+          this.#wheel.isTurning = !event.ctrlKey && this.#camera.canTurn(pixels);
+        this.#wheel.time = event.timeStamp;
+        if (this.#wheel.isTurning && !event.ctrlKey) {
+          this.#camera.turn(pixels);
+          return;
+        }
         // Two fingers on a trackpad arrive as a wheel with Ctrl, in small steps.
         const speed = event.ctrlKey ? 0.008 : 0.0028;
         const factor = Math.exp(-Math.min(160, Math.max(-160, pixels)) * speed);
@@ -126,6 +159,7 @@ export class Hands {
         return;
       }
       if (isTyping || event.ctrlKey || event.altKey || event.metaKey) return;
+      const isButton = target instanceof Element && target.matches('button, a');
       const action = {
         Escape: () => this.#wishes.out(),
         Backspace: () => this.#wishes.out(),
@@ -136,6 +170,9 @@ export class Hands {
         '+': () => this.#zoomMiddle(KEY_ZOOM),
         '-': () => this.#zoomMiddle(1 / KEY_ZOOM),
         Home: () => this.#wishes.whole(),
+        PageDown: () => this.#camera.turnScreen(1),
+        PageUp: () => this.#camera.turnScreen(-1),
+        ' ': isButton ? undefined : () => this.#camera.turnScreen(event.shiftKey ? -1 : 1),
       }[event.key];
       if (!action) return;
       event.preventDefault();

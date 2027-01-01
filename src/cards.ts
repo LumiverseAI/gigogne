@@ -3,9 +3,10 @@ import { everyCard, type Release, type ReleaseCard } from './release.ts';
 import { makeSearch, WORTH } from './search.ts';
 
 /** The words of a card, in Markdown: its sentence, its fields, its text and where it lives. */
-export function markdownOf({ summary, fields, body, url }: ReleaseCard): string {
+export function markdownOf({ summary, fields, body, url, drawing }: ReleaseCard): string {
+  const drawn = drawing?.text && `\`\`\`${drawing.name}\n${drawing.text}\n\`\`\``;
   const values = fields.map(field => `${field.label}: ${field.value}`).join('\n');
-  return [summary, values, body, url && `See ${url}`].filter(Boolean).join('\n\n');
+  return [summary, values, drawn, body, url && `See ${url}`].filter(Boolean).join('\n\n');
 }
 
 export class Library {

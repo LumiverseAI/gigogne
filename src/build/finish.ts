@@ -12,6 +12,12 @@ import { checkFields, list } from './values.ts';
 import { fieldsOf, type Viewed, type Views } from './views.ts';
 import { labelOf } from './words.ts';
 
+interface Drawn {
+  drawing: NamedDrawing;
+  cards: Draft[];
+  text?: string | undefined;
+}
+
 export class Finisher {
   readonly #site: Site;
   readonly #language: string;
@@ -130,7 +136,7 @@ export class Finisher {
   }
 
   /** The drawing of its table, the one that its mark asks for, or that of its kind. */
-  #drawingOf(draft: Draft): { drawing: NamedDrawing; cards: Draft[] } | undefined {
+  #drawingOf(draft: Draft): Drawn | undefined {
     if (draft.table) return { drawing: draft.table.drawing, cards: draft.table.rows };
     const drawing = draft.draw ?? this.#names.drawingOf(draft.kind);
     if (!drawing) return;
@@ -141,19 +147,20 @@ export class Finisher {
         this.#report.warn(card.at, `the drawing "${drawing.name}" cannot show it: ${m}`),
       );
     }
-    return { drawing, cards: draft.cards };
+    return { drawing, cards: draft.cards, text: draft.drawn };
   }
 
-  #drawing({ drawing, cards }: { drawing: NamedDrawing; cards: Draft[] }, audience: string) {
+  #drawing({ drawing, cards, text }: Drawn, audience: string) {
     const open = cards.filter(card => this.#tree.isOpenTo(card, audience));
     const isCompany = this.#audiences.isCompany(audience);
     return {
       name: isCompany ? fullName(drawing) : this.#names.outside(drawing),
       cards: open.map(card => this.#tree.addressOf(card)),
+      ...(text && { text }),
     };
   }
 
-  /** What a card without a summary says from far, of the cards that this reader sees in it: "2 Doing, 5 Done". */
+  /** What a card without a summary says from far, of the cards that this reader sees in it: "Doing 2 · Done 5". */
   #count(cards: Viewed[]): string {
     const counts = new Map<string, number>();
     const rank = ({ draft, state }: Viewed) => Object.keys(draft.kind.kind.states ?? {}).indexOf(state!);
@@ -161,7 +168,8 @@ export class Finisher {
       const label = labelOf(card.state!, this.#language, card.draft.kind.extension === BASICS);
       counts.set(label, (counts.get(label) ?? 0) + 1);
     }
-    return [...counts].map(([label, n]) => `${n} ${label}`).join(', ');
+    // The number comes after: no language then needs the plural of a state. A line never ends between the two.
+    return [...counts].map(([label, n]) => `${label}\u00a0${n}`).join(' · ');
   }
 
   #asks(audience: string): Release['asks'] {

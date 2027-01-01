@@ -35,7 +35,8 @@ body {
   overscroll-behavior: none;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -78,15 +79,28 @@ noscript {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  /* A phone would paint the card that one touches in blue. */
+  -webkit-tap-highlight-color: transparent;
 }
 #map.held {
   cursor: grabbing;
 }
+/* All the cards, as one picture that the graphics card moves. */
+#sheet {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  /* What is further out is no part of the picture: a phone has little memory. */
+  overflow: clip;
+  overflow-clip-margin: 30vmax;
+}
 #lines {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  overflow: visible;
   pointer-events: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -101,18 +115,27 @@ noscript {
   background: var(--sheet);
   color: var(--text, var(--ink));
   box-shadow:
-    0 10px 24px #0000001f,
-    0 44px 110px #0000002e;
+    0 8px 20px #0000001f,
+    0 30px 64px #0000002b;
   contain: layout style;
   cursor: pointer;
+  transition: box-shadow 0.2s;
 }
-.card:not(.here):hover {
-  box-shadow:
-    0 10px 24px #0003,
-    0 60px 140px #00000059;
+/* On a phone, the card one touched last would stay so. */
+@media (hover: hover) {
+  .card:not(.here, .wide):hover {
+    box-shadow:
+      0 8px 20px #0003,
+      0 36px 76px #0000004d;
+  }
 }
 .card.here {
   cursor: default;
+}
+/* A graphics card keeps the whole blur of a shadow: that of a card bigger than the screen would fill a phone. */
+.card.wide {
+  box-shadow: none;
+  transition: none;
 }
 /* The step of a drawing that the reader came to. */
 .card.at {
@@ -189,15 +212,26 @@ noscript {
   overflow-wrap: break-word;
   text-wrap: balance;
 }
+.head h2.long {
+  font-size: 46px;
+}
+.head h2.longer {
+  font-size: 38px;
+}
 .head h2.code {
   font: 600 46px / 1.15 var(--code);
   letter-spacing: -0.03em;
 }
 .lead {
+  overflow-wrap: anywhere;
+  transform-origin: 0 0;
   margin: 16px 0 0;
   font-size: 30px;
   line-height: 1.36;
   text-wrap: pretty;
+}
+.lead.long {
+  font-size: 26px;
 }
 .tag {
   margin: 0 0 12px;
@@ -224,6 +258,19 @@ noscript {
   margin-right: 0.3em;
   border-radius: 0.13em;
   box-shadow: inset 0 0 0 0.08em currentColor;
+}
+.sign.from-far {
+  position: absolute;
+  left: 0;
+  top: -6px;
+  width: 38px;
+  height: 38px;
+  margin: 0;
+  color: var(--soft);
+  box-shadow: inset 0 0 0 5px currentColor;
+}
+.sign.from-far.faint {
+  color: color-mix(in oklab, var(--soft) 40%, transparent);
 }
 .sign.full {
   background: currentColor;
@@ -276,9 +323,61 @@ noscript {
 .card a:hover {
   text-decoration-thickness: 0.12em;
 }
-.body a.open {
+/* What is beside each card of a list. */
+.rows {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  line-height: 1.25;
+}
+.card .rows a {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.rows :is(b, span) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.rows b {
+  -webkit-line-clamp: var(--title-lines);
+  font-size: var(--title);
+  font-weight: 600;
+}
+.rows span {
+  -webkit-line-clamp: var(--says-lines);
+  color: var(--soft);
+}
+.rows em {
+  font-style: normal;
+  font-weight: 600;
+  margin-right: 0.35em;
+}
+.rows .sign {
   display: inline-block;
-  margin: 0.3em 0.5em 0 0;
+}
+.rows em.alert {
+  color: var(--alert);
+}
+.card .rows a:hover b {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.body .foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 0.9em;
+  margin: 0.6em 0 0;
+}
+.body a.open {
   padding: 0.35em 0.8em;
   border: 3px solid var(--line);
   border-radius: 0.6em;
@@ -301,6 +400,16 @@ noscript {
   padding: 0.5em 0.9em 0.5em 0;
   border-bottom: 2px solid var(--line);
 }
+.body table + * {
+  margin-top: 1em;
+}
+/* A name stays in one piece: a table that is then too wide puts its values under one another. */
+.body td code {
+  overflow-wrap: break-word;
+}
+.body .fields td {
+  overflow-wrap: anywhere;
+}
 .body th {
   color: var(--soft);
   font-weight: 600;
@@ -322,6 +431,87 @@ noscript {
   line-height: 1.5;
   overflow: hidden;
   user-select: text;
+}
+.body .said {
+  padding-top: 0.7em;
+  border-top: 2px solid var(--line);
+}
+.body .said > span {
+  color: var(--soft);
+}
+/* The button to copy is in the corner: the first line stops before it. */
+.body pre:not(.folded) span {
+  display: inline-block;
+  width: 3.6em;
+}
+.body pre.folded::before {
+  content: "";
+  float: right;
+  width: 3.6em;
+  height: 1.5em;
+}
+.body pre i {
+  font-style: normal;
+}
+.body pre .note {
+  color: var(--soft);
+}
+.body pre .word {
+  color: light-dark(#7a3fb0, #c9a3f2);
+}
+.body pre .text {
+  color: light-dark(#22703f, #9ad8a8);
+}
+.body pre .number {
+  color: light-dark(#a34a12, #f0b27d);
+}
+/* The same code in several languages: the reader chooses once. */
+.body .either > p {
+  display: flex;
+  gap: 0.4em;
+  margin: 0.4em 0 0;
+}
+.body .either > p button {
+  font: 600 0.72em / 1 var(--text-font, inherit);
+  padding: 0.45em 0.9em;
+  border: 2px solid var(--line);
+  border-radius: 1em;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+.body .either > p button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
+.body pre.folded {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A table too wide for its room is a list of rows. */
+.body .stacked tr {
+  display: block;
+  padding: 0.5em 0;
+  border-bottom: 2px solid var(--line);
+}
+.body .stacked :is(tr:first-child, td:empty) {
+  display: none;
+}
+.body .stacked td {
+  display: block;
+  padding: 0.1em 0;
+  border: 0;
+}
+.body .stacked td::before {
+  content: attr(data-name) " ";
+  color: var(--soft);
+  font-weight: 600;
+}
+/* The paper ends before the words do: they go away softly, so one sees that there is more. */
+.cut .body {
+  overflow: hidden;
+  mask-image: linear-gradient(to top, transparent, #000 110px);
 }
 .copy {
   position: absolute;
@@ -374,6 +564,19 @@ noscript {
 .card .picture a {
   color: inherit;
 }
+/* A picture of the page: whole, in the middle of its place. */
+.picture > div > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  border-radius: 18px;
+}
+/* The map moves under the finger on a film too. */
+.picture video:not([controls]) {
+  pointer-events: none;
+}
 .picture canvas {
   display: block;
 }
@@ -386,6 +589,19 @@ noscript {
 }
 .near a:focus-visible {
   outline-width: 8px;
+}
+
+/* Where one is on a card that is longer than the map. */
+#bar {
+  position: fixed;
+  right: 3px;
+  top: 0;
+  width: 5px;
+  border-radius: 3px;
+  background: var(--soft);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
 }
 
 /* What floats above the map. */
@@ -406,12 +622,24 @@ noscript {
   max-width: calc(100vw - 660px);
   min-height: 44px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 2px 8px;
   padding: 8px 16px;
   font-weight: 600;
   font-size: 16px;
+}
+/* One line. When it is too long one sees its end, and slides it. */
+#path > * {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 15em;
+}
+#path > [aria-current] {
+  max-width: 24em;
 }
 #path a {
   color: var(--ink);
@@ -468,7 +696,7 @@ noscript {
   padding: 3px;
   height: 44px;
 }
-#choices button {
+:is(#choices button, #choices select) {
   border: 0;
   background: none;
   border-radius: 9px;
@@ -476,6 +704,18 @@ noscript {
   font-weight: 600;
   font-size: 15px;
   color: var(--soft);
+}
+#choices select {
+  max-width: 44vw;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#choices select:has(option:checked:not([value=""])) {
+  color: var(--ink);
+}
+#choices option {
+  background: var(--paper);
+  color: var(--ink);
 }
 :is(#choices, #kinds) button[aria-pressed="true"],
 #hits li[aria-selected="true"] {
@@ -614,6 +854,9 @@ noscript {
   #zoom button {
     width: 58px;
   }
+  #path > [aria-current] {
+    max-width: 66vw;
+  }
 }
 /* A card stands up, and is 800 wide. */
 @media (max-width: 759px) {
@@ -627,11 +870,23 @@ noscript {
   .head h2 {
     font-size: 44px;
   }
-  .head h2.code {
-    font-size: 32px;
+  .head h2.long {
+    font-size: 36px;
+  }
+  .head h2:is(.longer, .code) {
+    font-size: 30px;
   }
   .lead {
     font-size: 22px;
+  }
+  .lead.long {
+    font-size: 21px;
+  }
+  #zoom {
+    transition: translate 0.25s;
+  }
+  #zoom.aside {
+    translate: 0 80px;
   }
   .tag {
     font-size: 18px;

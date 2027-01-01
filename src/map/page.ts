@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as bundle } from 'esbuild';
+import type { RootContent } from 'mdast';
+import { endOf, parseMarkdown, startOf } from '../build/markdown.ts';
 import { moduleFile } from '../build/module-file.ts';
 import { everyCard, type Release, type ReleaseCard } from '../release.ts';
 import type { PageCard, PageData } from './data.ts';
@@ -103,20 +105,56 @@ function pageData(release: Release): PageData {
       options: options.map(option => ({ name: option, label: capital(option) })),
     })),
     colors: release.colors ?? {},
-    card: pageCard(release.card, false),
+    card: tellWhereSaid(pageCard(release.card, false, release.language)),
   };
 }
 
-function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
-  const { address, label, title, state, look, names, same, drawing } = card;
-  const drawn = isDrawn || !!drawing;
+/** So many pages that speak of a card are named on it. */
+const MOST_SAID = 5;
+
+/**
+ * Who comes to a class, or to a ticket, is told which pages explain it: those whose words lead to it. Made of what
+ * this audience reads, so it names nothing hidden.
+ */
+function tellWhereSaid(root: PageCard): PageCard {
+  const cards = new Map<string, PageCard>();
+  const visit = (card: PageCard) => {
+    cards.set(card.address, card);
+    card.cards.forEach(visit);
+  };
+  visit(root);
+  const pageOf = (address: string) => address.split('#')[0]!;
+  const saidIn = new Map<PageCard, Set<PageCard>>();
+  for (const card of cards.values()) {
+    if (card.brought || card === root) continue;
+    for (const [, address] of `${card.summary.html}${card.body.html}`.matchAll(/href="#\/([^"]+)"/g)) {
+      const target = cards.get(decodeURI(address!));
+      const page = cards.get(pageOf(card.address));
+      if (!target?.brought || !page || page.address === pageOf(target.address)) continue;
+      saidIn.set(target, (saidIn.get(target) ?? new Set()).add(page));
+    }
+  }
+  for (const [card, pages] of saidIn) {
+    const links = [...pages]
+      .slice(0, MOST_SAID)
+      .map(({ address, title }) => `<a ${linkAttributes(`#${address}`)}>${escapeHtml(title)}</a>`);
+    card.body.html += `<p class="said"><span></span> ${links.join(', ')}</p>`;
+  }
+  return root;
+}
+
+function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCard {
+  const { address, label, title, state, look, names, same } = card;
+  const { body, picture } = card.drawing ? { body: card.body } : withoutPicture(card.body);
+  const drawing = picture ? { name: '', cards: [], picture } : card.drawing;
+  const drawn = isDrawn || !!card.drawing;
   return {
     address,
     kind: card.kind.split('/').at(-1)!,
     label,
     title,
     summary: { html: lineHtml(card.summary), text: textOf(card.summary) },
-    body: { html: bodyHtml(card), text: textOf(card.body) },
+    body: { html: bodyHtml({ ...card, body }, language), text: textOf(body) },
     ...(drawn && { markdown: { summary: card.summary, body: card.body } }),
     fields: fieldValues(card),
     state,
@@ -125,21 +163,38 @@ function pageCard(card: ReleaseCard, isDrawn: boolean): PageCard {
     names,
     same,
     drawing,
-    ...(card.brought && { brought: { day: card.brought.at.slice(0, 10), isOld: !!card.brought.old } }),
-    cards: card.cards.map(inside => pageCard(inside, drawn)),
+    ...(card.brought && { brought: { day: dayIn(language, card.brought.at), isOld: !!card.brought.old } }),
+    cards: card.cards.map(inside => pageCard(inside, drawn, language)),
   };
 }
 
+/** A picture that has a line for itself is what one sees of the card, from far as from near: the first one. */
+function withoutPicture(body: string): { body: string; picture?: string } {
+  if (!body.includes('![')) return { body };
+  const isAlone = (node: RootContent) =>
+    node.type === 'paragraph' && node.children.length === 1 && node.children[0]!.type === 'image';
+  const found = parseMarkdown(body).children.find(isAlone);
+  const picture = found && blockHtml(body.slice(startOf(found), endOf(found))).replace(/^<p>|<\/p>$/g, '');
+  if (!picture?.startsWith('<')) return { body };
+  return { body: (body.slice(0, startOf(found!)) + body.slice(endOf(found!))).trim(), picture };
+}
+
+/** "2026-12-31T16:39:18Z" is "December 31, 2026", in the words of the reader. */
+const dayIn = (language: string, date: string): string =>
+  new Date(date).toLocaleDateString(language, { dateStyle: 'long', timeZone: 'UTC' });
+
 /** Its words, then its fields, then the button to where it lives. */
-function bodyHtml({ body, fields, url }: ReleaseCard): string {
+function bodyHtml({ body, fields, url }: ReleaseCard, language: string): string {
   const rows = [...Map.groupBy(fields, field => field.label)].map(([label, values]) => {
-    const shown = values.map(({ value, to }) =>
-      to === undefined ? escapeHtml(value) : `<a ${linkAttributes(`#${to}`)}>${escapeHtml(value)}</a>`,
-    );
+    const shown = values.map(({ type, value, to }) => {
+      const words = escapeHtml(type === 'date' ? dayIn(language, value) : value);
+      const address = to === undefined ? (/^https?:/.test(value) && type === 'link' ? value : '') : `#${to}`;
+      return address ? `<a ${linkAttributes(address)}>${words}</a>` : words;
+    });
     return `<tr><th>${escapeHtml(label)}</th><td>${shown.join(', ')}</td></tr>`;
   });
   const table = rows.length ? `<table class="fields">${rows.join('')}</table>` : '';
-  const button = url ? `<a class="open" ${linkAttributes(url)}></a>` : '';
+  const button = url ? `<p class="foot"><a class="open" ${linkAttributes(url)}></a></p>` : '';
   return blockHtml(body) + table + button;
 }
 

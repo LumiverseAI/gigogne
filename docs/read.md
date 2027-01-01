@@ -13,6 +13,7 @@ One finished file, `site.json`, for each audience. The map, the commands and the
 | Enter a card | Click it, or press the down arrow |
 | Leave it | Escape |
 | Go to the next one | The left and right arrows |
+| Turn a long card | The wheel, a finger, or Page Down. At its end, the wheel zooms again |
 | See everything | Home |
 | Search | Ctrl K, or / |
 

@@ -34,7 +34,7 @@ export interface Card {
   title: string;
   /**
    * One sentence, read from far. When absent it is the first paragraph of the body, or else a count of what this
-   * reader sees inside, "2 Doing, 5 Done". Never count here: hidden cards would be counted too.
+   * reader sees inside, "Doing 2 · Done 5". Never count here: hidden cards would be counted too.
    */
   summary?: Markdown;
   /** The rest. A heading in it makes a card inside. */
@@ -184,6 +184,8 @@ export type Render<F extends Fields = Fields> = (
      * something else come when they zoom. What is left out is what one touches: a button, a slider.
      */
     far: boolean;
+    /** The block of the page that holds this drawing, without its fences. Empty when a mark or a kind asks for it. */
+    text: string;
     /** Nothing may move: it is seen from far, it is printed, or the reader asks for it. */
     still: boolean;
     /** Tells when the drawing goes away. */
