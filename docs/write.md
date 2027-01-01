@@ -92,3 +92,4 @@ asks:
 ```
 
 The choices are in the settings: `choices: { 'You are': ['drinker', 'repairer'] }`.
+Up to three are buttons above the map. More of them are a menu.

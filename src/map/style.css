@@ -35,7 +35,8 @@ body {
   overscroll-behavior: none;
 }
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -662,7 +663,7 @@ noscript {
   padding: 3px;
   height: 44px;
 }
-#choices button {
+:is(#choices button, #choices select) {
   border: 0;
   background: none;
   border-radius: 9px;
@@ -670,6 +671,18 @@ noscript {
   font-weight: 600;
   font-size: 15px;
   color: var(--soft);
+}
+#choices select {
+  max-width: 44vw;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+#choices select:has(option:checked:not([value=""])) {
+  color: var(--ink);
+}
+#choices option {
+  background: var(--paper);
+  color: var(--ink);
 }
 :is(#choices, #kinds) button[aria-pressed="true"],
 #hits li[aria-selected="true"] {

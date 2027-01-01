@@ -102,6 +102,8 @@ let browser: Browser;
 let site: string;
 /** With one card on its first page. */
 let alone: string;
+/** With more kinds of readers than a bar has room for. */
+let crowd: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -133,6 +135,16 @@ ${config.replace('extensions: {', 'extensions: { arrow, ')}`,
   });
   await writeSite(other.folder, await build(other.folder));
   alone = pathToFileURL(`${other.folder}/out/public/index.html`).href;
+  const readers = ['client', 'editor', 'programmer', 'extension-author', 'tester', 'assistant', 'engineer'];
+  const many = new TestSite({
+    'gigogne.config.ts': `import { defineSite } from 'gigogne';
+export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.stringify(readers)} } });`,
+    'docs/index.md': page(
+      `# Rotor works\n\n${readers.map(name => `<!-- @plain for=${name} -->\n## For the ${name}\n\nWords.`).join('\n\n')}`,
+    ),
+  });
+  await writeSite(many.folder, await build(many.folder));
+  crowd = pathToFileURL(`${many.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -272,6 +284,46 @@ describe('a reader', { concurrency: 3 }, () => {
     },
     { at: '#/machine/grinder' },
   );
+
+  for (const screen of [PHONE, { viewport: DESKTOP }])
+    read(
+      `at ${screen.viewport.width}, many kinds of readers are a menu, and nothing of the bar covers the rest`,
+      async page => {
+        await page.goto(crowd);
+        await calm(page);
+        const boxes = await page.evaluate(() =>
+          ['#path', '#find', '#choices'].map(part =>
+            document.querySelector(part)!.getBoundingClientRect().toJSON(),
+          ),
+        );
+        for (const [i, a] of boxes.entries()) {
+          assert.ok(a.left >= 0 && a.right <= screen.viewport.width && a.width > 60, JSON.stringify(a));
+          for (const b of boxes.slice(i + 1))
+            assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+        }
+        const isInside = await page.evaluate(() => {
+          const box = document.querySelector('#choices')!;
+          return box.scrollWidth <= box.clientWidth;
+        });
+        assert.ok(isInside);
+
+        const menu = page.getByRole('combobox', { name: 'You are' });
+        const titles = async () => [
+          ...new Set(await page.locator('.card:visible .head h2', { hasText: 'For the' }).allTextContents()),
+        ];
+        assert.equal((await titles()).length, 7, (await titles()).join());
+        await menu.selectOption('tester');
+        await calm(page);
+        assert.deepEqual(await titles(), ['For the tester']);
+        await page.reload();
+        await calm(page);
+        assert.equal(await menu.inputValue(), 'tester');
+        await menu.selectOption('');
+        await calm(page);
+        assert.equal((await titles()).length, 7, (await titles()).join());
+      },
+      screen,
+    );
 
   read(
     'a link to a card that is for others shows it all the same',

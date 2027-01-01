@@ -20,6 +20,8 @@ export function start(modules: DrawingModules) {
 /** Under this width, in pixels, the search opens below the map and not beside it. */
 const NARROW = 1080;
 const PANEL_WIDTH = 440;
+/** So many options of a choice have room beside the search, on a phone. */
+const MOST_BUTTONS = 3;
 
 class App {
   readonly #data: PageData;
@@ -377,44 +379,61 @@ class App {
     } catch {
       // Nothing was kept, or the browser keeps nothing.
     }
-    this.#writeChoices();
-    byId('choices').onclick = event => {
+    const choices = byId('choices');
+    choices.innerHTML = this.#data.choices.map(choiceHtml).join('');
+    this.#showChoices();
+    choices.onclick = event => {
       const button = (event.target as Element).closest('button');
-      if (button) this.#choose(button.parentElement!.dataset.choice!, button.dataset.option!);
+      if (!button) return;
+      // A second click takes the choice back.
+      const option = button.ariaPressed === 'true' ? '' : button.value;
+      this.#choose(button.parentElement!.dataset.choice!, option);
+    };
+    choices.onchange = event => {
+      const menu = event.target as HTMLSelectElement;
+      this.#choose(menu.parentElement!.dataset.choice!, menu.value);
     };
   }
 
-  #writeChoices() {
-    byId('choices').innerHTML = this.#data.choices
-      .map(({ name, options }) => {
-        const buttons = options.map(option => {
-          const isPressed = this.#tree.chosen[name] === option.name;
-          const attributes = `aria-pressed="${isPressed}" data-option="${escapeHtml(option.name)}"`;
-          return `<button type="button" ${attributes}>${escapeHtml(option.label)}</button>`;
-        });
-        const label = escapeHtml(name);
-        return `<div role="group" aria-label="${label}" data-choice="${label}">${buttons.join('')}</div>`;
-      })
-      .join('');
+  #showChoices() {
+    for (const group of byId('choices').querySelectorAll<HTMLElement>('[data-choice]')) {
+      const chosen = this.#tree.chosen[group.dataset.choice!] ?? '';
+      for (const button of group.querySelectorAll('button'))
+        button.ariaPressed = `${button.value === chosen}`;
+      for (const menu of group.querySelectorAll('select')) menu.value = chosen;
+    }
   }
 
-  /** A second click takes the choice back. */
+  /** An empty option takes the choice back. */
   #choose(name: string, option: string) {
     const { chosen } = this.#tree;
-    chosen[name] = chosen[name] === option ? undefined : option;
+    chosen[name] = option || undefined;
     this.#tree.forgetAnyway();
     try {
       localStorage.setItem('chosen', JSON.stringify(chosen));
     } catch {
       // The browser keeps nothing: the choice holds until the page is closed.
     }
-    this.#writeChoices();
+    this.#showChoices();
     this.#arrange();
     // When the card that was read steps aside, the reader is in the one around it.
     const path = this.#tree.pathTo(this.#here);
     const aside = path.findIndex(node => !this.#tree.isWanted(node));
     this.#go(aside < 0 ? this.#here : path[aside - 1]!);
   }
+}
+
+/** Few options are buttons side by side. More of them would hide the map: they are a menu. */
+function choiceHtml({ name, options }: PageData['choices'][number]) {
+  const label = escapeHtml(name);
+  const names = options.map(option => [escapeHtml(option.name), escapeHtml(option.label)]);
+  const inside =
+    options.length > MOST_BUTTONS
+      ? `<select aria-label="${label}"><option value="">${label}…</option>${names
+          .map(([value, text]) => `<option value="${value}">${text}</option>`)
+          .join('')}</select>`
+      : names.map(([value, text]) => `<button type="button" value="${value}">${text}</button>`).join('');
+  return `<div role="group" aria-label="${label}" data-choice="${label}">${inside}</div>`;
 }
 
 /** Its drawing shows it nowhere: it is a step of the drawing, and the reader stays at the picture. */
