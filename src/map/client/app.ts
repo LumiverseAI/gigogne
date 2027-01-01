@@ -126,6 +126,7 @@ class App {
     this.#arrange(true);
     for (const around of this.#tree.pathTo(node)) this.#cards.prepare(around);
     this.#camera.jumpTo(node);
+    this.#unrollTo(node);
     if (seen && node === this.#here) this.#camera.showPageFrom(seen[0]);
   }
 
@@ -152,6 +153,12 @@ class App {
     }
     this.#goal = this.#step ? node.up! : node;
     this.#camera.flyTo(this.#goal);
+    if (!this.#camera.isFlying) this.#unrollTo(this.#goal);
+  }
+
+  /** Who is there without a flight finds the long cards open: the ones below would else lie under the eye. */
+  #unrollTo(node: Node) {
+    this.#cards.unroll(this.#tree.pathTo(node), Infinity);
   }
 
   #goBeside(step: 1 | -1) {

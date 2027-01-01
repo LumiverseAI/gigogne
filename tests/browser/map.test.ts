@@ -325,6 +325,26 @@ describe('a reader', { concurrency: 3 }, () => {
       screen,
     );
 
+  for (const reducedMotion of ['reduce', 'no-preference'] as const)
+    read(
+      `a link opens the card at the end of a long one, also when the screen changes on the way (${reducedMotion})`,
+      async page => {
+        assert.equal(await here(page), 'long#r15');
+        await page.goto('about:blank');
+        await page.goto(`${site}#/long#r15`);
+        await page.setViewportSize({ width: 390, height: 780 });
+        await page.waitForTimeout(300);
+        await calm(page);
+        assert.equal(await here(page), 'long#r15');
+        // The reader stays there, whatever the screen does.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.waitForTimeout(300);
+        await calm(page);
+        assert.equal(await here(page), 'long#r15');
+      },
+      { ...PHONE, at: '#/long#r15', reducedMotion },
+    );
+
   read(
     'a link to a card that is for others shows it all the same',
     async page => {
