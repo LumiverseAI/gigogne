@@ -586,7 +586,7 @@ export class Cards {
     view.setOpacity(view.part('cover', '.tag'), seen.tag);
     view.setOpacity(view.sign, 1 - seen.tag);
     view.setOpacity(view.part('head', '.lead'), second);
-    const least = node.row ? 32 : 100;
+    const least = node.row ? 32 : 70;
     seen.picture = this.#turned(seen.picture, node.isPicture && view.screen[2] > least);
     view.setOpacity(view.body, around * Math.max(second, node.isText ? seen.picture : 0) * view.wordsShare);
     view.setOpacity(view.rows, around * Math.max(second, seen.picture) * view.coverShare);
