@@ -10,6 +10,12 @@ const htmlFor = async (files: Files, audience = 'public', script?: string) => {
   return makePage(built.releases.get(audience)!, built.drawings, { script });
 };
 
+/** What the page holds, as one text. */
+const dataOf = (html: string) =>
+  JSON.stringify(
+    JSON.parse(html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)![1]!),
+  );
+
 test('Markdown becomes the tags of the map', () => {
   assert.equal(
     blockHtml('It *turns*, **fast**, at `3000` a minute.'),
@@ -30,6 +36,8 @@ test('no HTML goes through, and no picture of a stranger is asked for', () => {
     '[x](https://a.example/"onclick="alert(1))',
     '[x](javascript:alert(1))',
     '```"><script>\n<script>\n```',
+    '```cpp\n"<script>" // <script>\n<script>\n```',
+    '```"><script>\n<script>\n```\n```constructor\n<script>\n```',
   ];
   for (const markdown of nasty) {
     const html = blockHtml(markdown);
@@ -37,10 +45,52 @@ test('no HTML goes through, and no picture of a stranger is asked for', () => {
     for (const tag of tags) {
       assert.match(
         tag,
-        /^<\/?(p|code|pre|div class="code"|button type="button" class="copy"|a href="https:[^"]*" target="_blank" rel="noopener noreferrer"|a|div|button|img src="files\/[0-9a-f]{12}\.png" alt="[^"]*")>$/,
+        /^<\/?(p|code|pre|span|i|i class="[a-z]+"|div class="(code|either)"|(button type="button" |div )data-language="[^"<>]*"( aria-pressed="(true|false)"| hidden)?|button type="button" class="copy"|a href="https:[^"]*" target="_blank" rel="noopener noreferrer"|a|div|button|img src="files\/[0-9a-f]{12}\.png" alt="[^"]*")>$/,
       );
     }
   }
+});
+
+test('code has its colors, and keeps its words', () => {
+  const html = blockHtml('```py\nreturn "a" # 1 < 2\n```');
+  assert.match(
+    html,
+    /<i class="word">return<\/i> <i class="text">&quot;a&quot;<\/i> <i class="note"># 1 &lt; 2<\/i>/,
+  );
+  const cut = blockHtml('```cpp\n/* of\ntwo lines */\n```');
+  assert.match(cut, /<i class="note">\/\* of<span><\/span>\ntwo lines \*\/<\/i>/);
+  assert.match(blockHtml('```\nreturn 1\n```'), /<code>return 1<span><\/span><\/code>/);
+});
+
+test('the same code in several languages is one piece, where the reader chooses', () => {
+  const both = blockHtml('```cpp\nTurn();\n```\n```python\nturn()\n```');
+  assert.deepEqual(both.match(/(?<=<button type="button" )data-language.*?(?=<\/button>)/g), [
+    'data-language="cpp" aria-pressed="true">C++',
+    'data-language="python" aria-pressed="false">Python',
+  ]);
+  assert.match(both, /<div data-language="python" hidden>/);
+  // Two steps in one language, or words in between: two pieces.
+  for (const apart of ['```py\na\n```\n```python\nb\n```', '```cpp\na\n```\nThen:\n```py\nb\n```'])
+    assert.doesNotMatch(blockHtml(apart), /either/);
+});
+
+test('a card brought by a source says which pages explain it, and names no hidden one', async () => {
+  const files: Files = {
+    'cards.json': '[{ "id": "turn", "title": "Turn", "names": ["Rotor::Turn"], "access": "public" }]',
+    'docs/code.md': page(
+      '# Code\n\n<!-- @basics/cards #all file=cards.json access=public -->\n[All](https://a.example)',
+    ),
+    'docs/begin.md': page('# Begin\n\n## First\n\nCall `Rotor::Turn`, and `Rotor::Turn` again.'),
+    'docs/takeover.md': '# Takeover\n\nThey use `Rotor::Turn` too.',
+  };
+  const said = async (audience: string) =>
+    dataOf(await htmlFor(files, audience))
+      .match(/class=\\"said\\">.*?<\/p>/g)
+      ?.join();
+  const outside = await said('public');
+  assert.equal(outside?.match(/Begin/g)?.length, 1);
+  assert.doesNotMatch(outside!, /Takeover/);
+  assert.match((await said('internal'))!, /Begin.*Takeover/);
 });
 
 test('the page may load nothing, and run only its own code', async () => {
@@ -60,8 +110,7 @@ test('words that look like the end of the data do not end it', async () => {
   const html = await htmlFor({
     'docs/rotor.md': page('# The rotor\n\nWrite `</script><script>alert(1)</script>` or `<!--`.'),
   });
-  const data = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)![1]!;
-  const { card } = JSON.parse(data);
+  const { card } = JSON.parse(dataOf(html));
   assert.match(card.cards[0].summary.text, /<\/script><script>alert\(1\)<\/script>/);
 });
 

@@ -103,8 +103,42 @@ function pageData(release: Release): PageData {
       options: options.map(option => ({ name: option, label: capital(option) })),
     })),
     colors: release.colors ?? {},
-    card: pageCard(release.card, false, release.language),
+    card: tellWhereSaid(pageCard(release.card, false, release.language)),
   };
+}
+
+/** So many pages that speak of a card are named on it. */
+const MOST_SAID = 5;
+
+/**
+ * Who comes to a class, or to a ticket, is told which pages explain it: those whose words lead to it. Made of what
+ * this audience reads, so it names nothing hidden.
+ */
+function tellWhereSaid(root: PageCard): PageCard {
+  const cards = new Map<string, PageCard>();
+  const visit = (card: PageCard) => {
+    cards.set(card.address, card);
+    card.cards.forEach(visit);
+  };
+  visit(root);
+  const pageOf = (address: string) => address.split('#')[0]!;
+  const saidIn = new Map<PageCard, Set<PageCard>>();
+  for (const card of cards.values()) {
+    if (card.brought || card === root) continue;
+    for (const [, address] of `${card.summary.html}${card.body.html}`.matchAll(/href="#\/([^"]+)"/g)) {
+      const target = cards.get(decodeURI(address!));
+      const page = cards.get(pageOf(card.address));
+      if (!target?.brought || !page || page.address === pageOf(target.address)) continue;
+      saidIn.set(target, (saidIn.get(target) ?? new Set()).add(page));
+    }
+  }
+  for (const [card, pages] of saidIn) {
+    const links = [...pages]
+      .slice(0, MOST_SAID)
+      .map(({ address, title }) => `<a ${linkAttributes(`#${address}`)}>${escapeHtml(title)}</a>`);
+    card.body.html += `<p class="said"><span></span> ${links.join(', ')}</p>`;
+  }
+  return root;
 }
 
 function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCard {

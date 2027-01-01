@@ -58,6 +58,35 @@ const LONG = `# A page that says a lot
 
 ${'- The rotor turns, the pump follows, and somebody writes it down again.\n'.repeat(60)}
 ${results(20)}`;
+const CODE = `# Code
+
+<!-- @plain #turn -->
+## Turn
+
+\`\`\`cpp
+Result Turn(const RotorDesc& desc, int times);
+\`\`\`
+\`\`\`python
+def turn(desc: RotorDesc, times: int) -> Result
+\`\`\`
+
+<!-- @plain #stop -->
+## Stop
+
+\`\`\`python
+def stop() -> Result
+\`\`\`
+\`\`\`cpp
+Result Stop();
+\`\`\`
+
+<!-- @plain #values -->
+## Values
+
+| Name | Type | What it is |
+| --- | --- | --- |
+| \`timesPerMinute\` | \`std::unordered_map<Rotor,Speed>\` | How fast each rotor turns when nobody touches it |
+| \`name\` | \`Name\` | Its name |`;
 const ARROW = `export const render = (host, card) => {
   const link = host.appendChild(document.createElement('a'));
   link.href = '#' + card.cards[0].address;
@@ -75,6 +104,7 @@ before(async () => {
   writeFileSync(`${folder}/docs/many.md`, page(MANY));
   writeFileSync(`${folder}/docs/few.md`, page(FEW));
   writeFileSync(`${folder}/docs/deep.md`, page(DEEP));
+  writeFileSync(`${folder}/docs/code.md`, page(CODE));
   writeFileSync(`${folder}/arrow.browser.js`, ARROW);
   writeFileSync(
     `${folder}/signs.json`,
@@ -646,5 +676,66 @@ describe('a reader', { concurrency: 3 }, () => {
       assert.ok(around! > card!, `the card ends at ${card}, and the one around it at ${around}`);
     },
     { at: '#/deep#inside', ...PHONE },
+  );
+
+  for (const [where, options] of [
+    ['a computer', {}],
+    ['a phone', PHONE],
+  ] as const)
+    read(
+      `on ${where}, the language that one chooses is the one of all the code, and stays`,
+      async page => {
+        const seen = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>('.either pre')].flatMap(code =>
+              code.offsetWidth ? (code.textContent ?? '') : [],
+            ),
+          );
+        await page.locator('.either button:visible', { hasText: 'Python' }).first().click();
+        await calm(page);
+        assert.ok((await seen()).some(code => code.startsWith('def turn')));
+        assert.ok(!(await seen()).some(code => code.startsWith('Result Turn')));
+        assert.equal(await here(page), 'code#turn');
+        await page.goto(`${site}#/code#stop`);
+        await page.reload();
+        await calm(page);
+        assert.ok((await seen()).some(code => code.startsWith('def stop')));
+        assert.ok(!(await seen()).some(code => code.startsWith('Result Stop')));
+      },
+      { at: '#/code#turn', ...options },
+    );
+
+  read(
+    'on a phone, the button to copy hides no code, and a wide table goes under itself',
+    async page => {
+      const hidden = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>('.code')].flatMap(code => {
+          const button = code.querySelector('.copy')!.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(code.querySelector('code')!);
+          const texts = [...code.querySelectorAll('code, code i')].flatMap(({ childNodes }) =>
+            [...childNodes].filter(({ nodeType }) => nodeType === Node.TEXT_NODE),
+          );
+          const boxes = texts.flatMap(text => {
+            words.selectNodeContents(text);
+            return [...words.getClientRects()];
+          });
+          const under = boxes.filter(
+            box =>
+              box.width && box.right > button.left + 1 && box.top < button.bottom && box.bottom > button.top,
+          );
+          return under.length ? [code.textContent] : [];
+        }),
+      );
+      assert.deepEqual(hidden, []);
+      await page.goto(`${site}#/code#values`);
+      await calm(page);
+      const [table, body] = await page.evaluate(() => {
+        const wide = [...document.querySelectorAll<HTMLElement>('.body table')].find(t => t.offsetWidth)!;
+        return [wide.scrollWidth, wide.parentElement!.clientWidth];
+      });
+      assert.ok(table! <= body! + 1, `${table} in ${body}`);
+    },
+    { at: '#/code#turn', ...PHONE },
   );
 });

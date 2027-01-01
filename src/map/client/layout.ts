@@ -1,6 +1,7 @@
 // Where each card is inside its parent, in the units of the parent; then in the world.
+
 import type { Area, Place } from './math.ts';
-import { mix } from './math.ts';
+import { clamp, mix } from './math.ts';
 import type { Node, Tree } from './tree.ts';
 
 /** Where the head of a card begins. */
@@ -254,6 +255,11 @@ export class Layout {
     }
   }
 
+  /** Where a drawing begins: lower when the sentence of the card is long, but it keeps half of the card. */
+  #underTitle(node: Node, top: number): number {
+    return clamp(top, this.#underHead(node, 0)[1], 480);
+  }
+
   /** Beside the title when they fit there, or else under all the rest. */
   #wordsAround(node: Node, beside: Area) {
     node.isBodyLast ||= (node.bodyHeight ?? 0) > beside[3];
@@ -262,7 +268,8 @@ export class Layout {
 
   /** The drawing has a place for each card: the card is laid on it. */
   #onPlaces(node: Node, shown: ReturnType<Layout['onDrawing']>, others: Node[], hasBody: boolean) {
-    const [left, top, width, height] = [60, 310, 1480, 640];
+    const top = this.#underTitle(node, 310);
+    const [left, width, height] = [60, 1480, 950 - top];
     node.mode = 'places';
     node.drawingArea = [left, top, width, height];
     if (hasBody) this.#wordsAround(node, [640, 56, others.length ? 380 : 900, 230]);
@@ -279,7 +286,8 @@ export class Layout {
   #besidePoints(node: Node, shown: ReturnType<Layout['onDrawing']>, others: Node[], hasBody: boolean) {
     node.mode = 'points';
     if (hasBody) this.#wordsAround(node, [640, 56, 900, 240]);
-    node.drawingArea = node.bodyArea?.[1] === 56 ? [430, 330, 740, 640] : [400, 200, 800, 760];
+    const top = this.#underTitle(node, 330);
+    node.drawingArea = node.bodyArea?.[1] === 56 ? [430, top, 740, 970 - top] : [400, 200, 800, 760];
 
     const spotOf = new Map(shown.map(({ node: kid, spot }) => [kid, spot]));
     const left = [...shown].sort((a, b) => a.spot[0] - b.spot[0]).map(s => s.node);
@@ -292,7 +300,6 @@ export class Layout {
       [left, 60],
       [right, 1230],
     ] as const) {
-      const top = 330;
       const room = (960 - top) / side.length;
       const size = Math.min(310, ((room - 24) * this.width) / this.height);
       side.sort((a, b) => (spotOf.get(a)?.[1] ?? 1) - (spotOf.get(b)?.[1] ?? 1));

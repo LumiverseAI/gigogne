@@ -20,7 +20,11 @@ A link is a card one can fly to. A wrong one is an error.
 - To a card of a page: `[the noise](pump/rotor.md#noise)`
 - To a ticket, by its address on the web: Gigogne opens its card if it has one.
 
-A name between backticks opens the card that has this name.
+A name between backticks opens the card that has this name. A card that a source brings, such as a function, then says which pages explain it.
+
+## Code in several languages
+
+Put the same code in C++ and in Python, one block just after the other. The reader sees one block and chooses the language, once for the whole site. GitHub shows both.
 
 ## A mark
 

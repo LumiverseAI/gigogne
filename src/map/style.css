@@ -381,6 +381,13 @@ noscript {
   padding: 0.5em 0.9em 0.5em 0;
   border-bottom: 2px solid var(--line);
 }
+/* A name stays in one piece: a table that is then too wide puts its values under one another. */
+.body td code {
+  overflow-wrap: break-word;
+}
+.body .fields td {
+  overflow-wrap: anywhere;
+}
 .body th {
   color: var(--soft);
   font-weight: 600;
@@ -403,11 +410,64 @@ noscript {
   overflow: hidden;
   user-select: text;
 }
+.body .said {
+  padding-top: 0.7em;
+  border-top: 2px solid var(--line);
+}
+.body .said > span {
+  color: var(--soft);
+}
+/* The button to copy is in the corner: the first line stops before it. */
+.body pre:not(.folded) span {
+  display: inline-block;
+  width: 3.6em;
+}
+.body pre.folded::before {
+  content: "";
+  float: right;
+  width: 3.6em;
+  height: 1.5em;
+}
+.body pre i {
+  font-style: normal;
+}
+.body pre .note {
+  color: var(--soft);
+}
+.body pre .word {
+  color: light-dark(#7a3fb0, #c9a3f2);
+}
+.body pre .text {
+  color: light-dark(#22703f, #9ad8a8);
+}
+.body pre .number {
+  color: light-dark(#a34a12, #f0b27d);
+}
+/* The same code in several languages: the reader chooses once. */
+.body .either > p {
+  display: flex;
+  gap: 0.4em;
+  margin: 0.4em 0 0;
+}
+.body .either > p button {
+  font: 600 0.72em / 1 var(--text-font, inherit);
+  padding: 0.45em 0.9em;
+  border: 2px solid var(--line);
+  border-radius: 1em;
+  background: none;
+  color: var(--soft);
+  cursor: pointer;
+}
+.body .either > p button[aria-pressed="true"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--sheet);
+}
 .body pre.folded {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* On a phone, a table of many columns is a list of rows. */
+/* A table too wide for its room is a list of rows. */
 .body .stacked tr {
   display: block;
   padding: 0.5em 0;

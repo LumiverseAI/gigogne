@@ -166,6 +166,11 @@ class App {
       this.#copy(copy);
       return;
     }
+    const language = target.closest<HTMLElement>('.either > p button')?.dataset.language;
+    if (language) {
+      this.#speak(language);
+      return;
+    }
     if (target.closest('a[target], input, video, button:not(.enter)')) return;
     const link = target.closest('a');
     if (link) {
@@ -349,8 +354,23 @@ class App {
     });
   }
 
+  /** All the code of the site is now in this language, where it exists. */
+  #speak(language: string) {
+    const seen = this.#camera.pageSeen;
+    this.#cards.language = language;
+    this.#cards.forgetAll();
+    for (const around of this.#tree.pathTo(this.#here)) this.#cards.prepare(around);
+    if (seen) this.#camera.showPageFrom(seen[0]);
+    try {
+      localStorage.setItem('code', language);
+    } catch {
+      // The browser keeps nothing.
+    }
+  }
+
   #restoreChoices() {
     try {
+      this.#cards.language = localStorage.getItem('code') ?? '';
       const kept = JSON.parse(localStorage.getItem('chosen') ?? '{}');
       for (const { name, options } of this.#data.choices)
         if (options.some(option => option.name === kept[name])) this.#tree.chosen[name] = kept[name];

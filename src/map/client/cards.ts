@@ -54,6 +54,8 @@ export class Cards {
   /** The cards on the screen whose words are missing, the biggest first. */
   #missing: { node: Node; isRead: boolean; size: number }[] = [];
   #seconds = 0;
+  /** The language in which the reader wants code, when it is there. */
+  language = '';
   /** Words are missing on the screen, or still coming. */
   isWriting = false;
   /** Where the mouse is, in shares of the screen: the cards move a little away from it, and take their time. */
@@ -237,12 +239,27 @@ export class Cards {
     const { body, brought } = node.card;
     view.body.innerHTML = body.html;
     for (const button of view.body.querySelectorAll('.copy')) button.textContent = this.#words.copy;
+    this.#showLanguage(view.body);
+    for (const said of view.body.querySelectorAll('.said > span')) said.textContent = this.#words.said;
     for (const link of view.body.querySelectorAll('.open')) link.textContent = this.#words.open;
-    if (this.#layout.isTall) for (const table of view.body.querySelectorAll('table')) stackRows(table);
+    if (this.#layout.isTall)
+      for (const table of view.body.querySelectorAll('table'))
+        if (table.rows[0]!.cells.length > MOST_COLUMNS) stackRows(table);
     if (!brought || node.up?.card.brought) return;
     const foot = view.body.querySelector<HTMLElement>('.foot') ?? newElement('p', 'foot', view.body);
     const line = newElement('span', brought.isOld ? 'brought old' : 'brought', foot);
     line.textContent = `${brought.isOld ? this.#words.isOld : this.#words.readOn} ${brought.day}`;
+  }
+
+  /** Where the same code is in several languages, only the one that the reader chose is there. */
+  #showLanguage(body: HTMLElement) {
+    for (const either of body.querySelectorAll('.either')) {
+      const parts = [...either.querySelectorAll<HTMLElement>(':scope > div')];
+      if (!parts.some(({ dataset }) => dataset.language === this.language)) continue;
+      for (const part of parts) part.hidden = part.dataset.language !== this.language;
+      for (const button of either.querySelectorAll<HTMLElement>(':scope > p button'))
+        button.ariaPressed = String(button.dataset.language === this.language);
+    }
   }
 
   /** The title of each card of a list, its state and its sentence, beside it. The card itself is the button. */
@@ -312,11 +329,15 @@ export class Cards {
     const isAlone = !node.card.drawing && !this.#tree.wantedKids(node).length;
     const most = isAlone ? (isTall ? 38 : 36) : isTall ? least : 27;
     const code = [...view.body.querySelectorAll('pre')];
+    const tables = [...view.body.querySelectorAll('table')];
+    const isTooWide = (table: HTMLTableElement) => table.offsetWidth > width + 1;
+    style.fontSize = `${least}px`;
+    for (const table of tables) if (isTooWide(table)) stackRows(table);
     // By whole numbers: the browser then knows the shape of most words from the other cards.
     biggestThat(least, most, 1, letters => {
       style.fontSize = `${letters}px`;
       for (const lines of code) sizeCode(lines);
-      return view.body.offsetHeight / height;
+      return tables.some(isTooWide) ? 2 : view.body.offsetHeight / height;
     });
     return view.body.offsetHeight;
   }
@@ -642,13 +663,12 @@ function sizeCode(code: HTMLElement) {
   code.classList.add('folded');
 }
 
-/** A table that is too wide for a phone: each value goes on a line of its own, after the name of its column. */
+/** A table that is too wide: each value goes on a line of its own, after the name of its column. */
 function stackRows(table: HTMLTableElement) {
   const [head, ...rows] = table.rows;
-  if (!head || head.cells.length <= MOST_COLUMNS) return;
   table.classList.add('stacked');
   for (const row of rows)
-    for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head.cells[i]?.textContent ?? '';
+    for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head!.cells[i]?.textContent ?? '';
 }
 
 /** Between 0 and 1, and always the same for a card. */

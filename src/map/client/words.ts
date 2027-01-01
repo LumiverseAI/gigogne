@@ -12,6 +12,7 @@ const EN = {
   isOld: 'the source no longer answers, read on',
   answer: 'Answer',
   more: 'more',
+  said: 'Explained in',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
 };
@@ -32,6 +33,7 @@ const WORDS: Record<string, MapWords> = {
     isOld: 'la source ne répond plus, lu le',
     answer: 'Réponse',
     more: 'de plus',
+    said: 'Expliqué dans',
     zoomIn: 'Zoomer',
     zoomOut: 'Dézoomer',
   },
