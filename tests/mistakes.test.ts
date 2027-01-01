@@ -156,6 +156,29 @@ test('a card whose mark cannot be read is closed', async () => {
   }
 });
 
+test('a kind and a field may have a name of any language', async () => {
+  const s = site('<!-- @tracker/étape #go durée="two days" access=public -->\n## Turn it');
+  s.write({
+    'tracker.ts': EXTENSION.replace(
+      'kinds: {',
+      "kinds: { étape: { fields: { durée: 'text' }, published: ['durée'] },",
+    ),
+  });
+  const { errors, seenBy } = await s.build();
+  assert.deepEqual(errors, []);
+  assert.ok(seenBy('public').includes('two days'));
+});
+
+test('a mark in another language that lost its "@" or its name is told too, and closes the card', async () => {
+  for (const mark of ['<!-- durée=2 access=internal -->', '<!-- étape : internal -->', '<!-- @étpe -->']) {
+    const s = site(`${mark}\n## Our margin`);
+    s.write({ 'tracker.ts': EXTENSION.replace('kinds: {', 'kinds: { étape: {},') });
+    const { errors, seenBy } = await s.build();
+    assert.equal(errors.length, 1, `${mark}: ${errors.join(', ')}`);
+    assert.ok(!seenBy('public').includes('Our margin'), mark);
+  }
+});
+
 test('a page without its folder is not lost in silence', async () => {
   const s = new TestSite({ 'docs/rotor/blades.md': page('# Blades') });
   const { errors } = await s.build();
