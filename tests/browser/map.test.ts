@@ -294,6 +294,31 @@ describe('a reader', { concurrency: 3 }, () => {
   });
 
   read(
+    'a phone keeps few pictures of the map, at rest and on the way',
+    async page => {
+      const browser = await page.context().newCDPSession(page);
+      let most = 0;
+      browser.on('LayerTree.layerTreeDidChange', ({ layers }) => {
+        const drawn = layers?.filter(layer => layer.drawsContent) ?? [];
+        most = Math.max(
+          most,
+          drawn.reduce((sum, { width, height }) => sum + width * height, 0),
+        );
+      });
+      await browser.send('DOM.enable');
+      await browser.send('LayerTree.enable');
+      await page.waitForTimeout(400);
+      await page.touchscreen.tap(...(await middleOf(page, 'How it works')));
+      await calm(page);
+      assert.equal(await here(page), 'machine');
+      await page.waitForTimeout(400);
+      const screens = most / (390 * 844);
+      assert.ok(screens > 0 && screens < 5, `the pictures would cover the screen ${screens} times`);
+    },
+    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+  );
+
+  read(
     'a finger leaves no colour on a card, and pushes none',
     async page => {
       const cards = () =>

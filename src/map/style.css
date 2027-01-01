@@ -108,9 +108,6 @@ noscript {
   contain: layout style;
   cursor: pointer;
 }
-#map.still .card {
-  will-change: transform;
-}
 /* On a phone, the card one touched last would stay so. */
 @media (hover: hover) {
   .card:not(.here):hover {

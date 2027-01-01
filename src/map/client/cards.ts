@@ -274,8 +274,6 @@ export class Cards {
     this.#missing = [];
     for (const i of [0, 1] as const)
       this.#push[i] = mix(this.#push[i], this.mouse[i], 1 - Math.exp(-seconds * 6));
-    // At rest each card is a picture of its own, that the computer only moves: its letters do not tremble.
-    this.#map.classList.toggle('still', !isMoving);
     this.#paint(this.#tree.root, { opacity: 1, nearness: 1, shift: [0, 0] }, here, time);
     this.#paintLines(here);
     // Who wants no movement sees none that a long image could stop.
@@ -324,8 +322,11 @@ export class Cards {
     const nearness = isRoot ? 1 : smooth(0.42, 0.8, size);
     // Seen in a card that is itself far, it is a part of a picture, and moves with it.
     const own = this.#float(node, nearness, w, time);
-    const dx = around.shift[0] + own[0] * around.nearness;
-    const dy = around.shift[1] + own[1] * around.nearness;
+    // By whole pixels: its letters would else tremble. Not with a layer for each card, as `will-change` gives:
+    // the browser keeps it as big as the card is on its own, and a phone has no memory for a map of them.
+    const [dx, dy] = ([0, 1] as const).map(
+      i => around.shift[i] + Math.round(own[i] * around.nearness * devicePixelRatio) / devicePixelRatio,
+    ) as [number, number];
     const x = (left - this.#camera.x) * scale + region.x + region.width / 2 + dx;
     const y = (top - this.#camera.y) * scale + region.y + region.height / 2 + dy;
 
