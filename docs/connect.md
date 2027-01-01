@@ -90,7 +90,7 @@ hosts: {
 
 ## When the service is down
 
-The site keeps the last whole answer, and shows its date. It does the same when more than half of the cards disappear at once. Then the new answer may close an old card, and never opens one: its old words are not for everybody.
+The site keeps the last whole answer, and shows its date. It does the same when more than half of the cards disappear at once, and five or more. A card without a title, or with the id of another, counts as gone. Then the new answer may close an old card, and never opens one: its old words are not for everybody.
 
 `gigogne check --offline` calls nobody. It is for whoever has not the passwords, such as a pull request from outside.
 

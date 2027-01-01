@@ -143,7 +143,8 @@ function tellWhereSaid(root: PageCard): PageCard {
   return root;
 }
 
-function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCard {
+/** `isInBrought`: the card around it says already when it was read. */
+function pageCard(card: ReleaseCard, isDrawn: boolean, language: string, isInBrought = false): PageCard {
   const { address, label, title, state, look, names, same } = card;
   const { body, picture } = card.drawing ? { body: card.body } : withoutPicture(card.body);
   const drawing = picture ? { name: '', cards: [], picture } : card.drawing;
@@ -154,7 +155,7 @@ function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCa
     label,
     title,
     summary: { html: lineHtml(card.summary), text: textOf(card.summary) },
-    body: { html: bodyHtml({ ...card, body }, language), text: textOf(body) },
+    body: { html: bodyHtml({ ...card, body }, language, !isInBrought), text: textOf(body) },
     ...(drawn && { markdown: { summary: card.summary, body: card.body } }),
     fields: fieldValues(card),
     state,
@@ -164,7 +165,7 @@ function pageCard(card: ReleaseCard, isDrawn: boolean, language: string): PageCa
     same,
     drawing,
     ...(card.brought && { brought: { day: dayIn(language, card.brought.at), isOld: !!card.brought.old } }),
-    cards: card.cards.map(inside => pageCard(inside, drawn, language)),
+    cards: card.cards.map(inside => pageCard(inside, drawn, language, !!card.brought)),
   };
 }
 
@@ -183,8 +184,8 @@ function withoutPicture(body: string): { body: string; picture?: string } {
 const dayIn = (language: string, date: string): string =>
   new Date(date).toLocaleDateString(language, { dateStyle: 'long', timeZone: 'UTC' });
 
-/** Its words, then its fields, then the button to where it lives. */
-function bodyHtml({ body, fields, url }: ReleaseCard, language: string): string {
+/** Its words, then its fields, then the button to where it lives, and the day when it was read. */
+function bodyHtml({ body, fields, url, brought }: ReleaseCard, language: string, saysDay: boolean): string {
   const rows = [...Map.groupBy(fields, field => field.label)].map(([label, values]) => {
     const shown = values.map(({ type, value, to }) => {
       const words = escapeHtml(type === 'date' ? dayIn(language, value) : value);
@@ -194,8 +195,10 @@ function bodyHtml({ body, fields, url }: ReleaseCard, language: string): string 
     return `<tr><th>${escapeHtml(label)}</th><td>${shown.join(', ')}</td></tr>`;
   });
   const table = rows.length ? `<table class="fields">${rows.join('')}</table>` : '';
-  const button = url ? `<p class="foot"><a class="open" ${linkAttributes(url)}></a></p>` : '';
-  return blockHtml(body) + table + button;
+  const button = url ? `<a class="open" ${linkAttributes(url)}></a>` : '';
+  const day = brought && saysDay ? `<span class="brought${brought.old ? ' old' : ''}"></span>` : '';
+  const foot = button || day ? `<p class="foot">${button}${day}</p>` : '';
+  return blockHtml(body) + table + foot;
 }
 
 /** The fields as a drawing reads them: a number is a number, and a link is a list of addresses. */

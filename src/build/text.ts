@@ -366,6 +366,7 @@ class PageText extends TextReader {
     const drawing = this.#names.find(mark.name, 'drawing');
     const { access, for: readers, draw, ...rest } = mark.options;
     const [unknown] = Object.keys(rest);
+    const hasDrawing = !!(this.current.draw || this.current.table);
     const why =
       typeof drawing === 'string'
         ? drawing
@@ -373,9 +374,9 @@ class PageText extends TextReader {
           ? 'a table has the access of its heading'
           : unknown
             ? `a drawing has no "${unknown}"`
-            : this.current.table && 'a section has one drawing: give this one a heading';
+            : hasDrawing && 'a section has one drawing: give this one a heading';
     if (why) this.#misplaced(mark.at, why);
-    if (typeof drawing === 'string' || this.current.table) return;
+    if (typeof drawing === 'string' || hasDrawing) return;
     const oddity = this.#oddityIn(node.children[0]!);
     if (oddity) this.#misplaced(this.#at(node), oddity);
     this.current.table = { drawing, id: mark.id ?? drawing.name, rows: this.#rows(node, drawing) };

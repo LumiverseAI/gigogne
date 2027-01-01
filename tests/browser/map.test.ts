@@ -109,6 +109,15 @@ const ARROW = `export const render = (host, card) => {
   link.href = '#' + card.cards[0].address;
   link.style.cssText = 'position:absolute; left:20%; top:20%; width:50%; height:50%';
 };`;
+/** A drawing that takes its time, and then says the step where the reader is. */
+const SLOW = `export const render = async host => {
+  await new Promise(done => setTimeout(done, 300));
+  const light = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+  return { show(address) { host.textContent = 'By ' + light + ', at ' + address; } };
+};`;
+const WITH_SLOW = `import { defineExtension, defineSite } from 'gigogne';
+const slow = defineExtension({ drawings: { slow: { file: new URL('./slow.browser.js', import.meta.url) } } });
+export default defineSite({ title: 'Rotor works', extensions: { slow } });`;
 const WITH_ARROW = `import { defineExtension, defineSite } from 'gigogne';
 const arrow = defineExtension({ drawings: { arrow: { file: new URL('./arrow.browser.js', import.meta.url) } } });
 export default defineSite({ title: 'Rotor works', extensions: { arrow } });`;
@@ -124,6 +133,8 @@ let album: string;
 let cinema: string;
 /** Its first page is a drawing. */
 let planned: string;
+/** With a drawing that takes its time, and more cards than anybody reads. */
+let heavy: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -190,6 +201,25 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
   });
   await writeSite(drawn.folder, await build(drawn.folder));
   planned = pathToFileURL(`${drawn.folder}/out/public/index.html`).href;
+  const faults = Array.from({ length: 1300 }, (_, i) => ({
+    id: `F${i}`,
+    title: `Fault ${i}`,
+    access: 'public',
+  }));
+  const loaded = new TestSite({
+    'gigogne.config.ts': WITH_SLOW,
+    'slow.browser.js': SLOW,
+    'faults.json': JSON.stringify(faults),
+    'docs/faults.md': page(
+      '# Faults\n\n<!-- @cards #all file=faults.json access=public -->\n[All](https://f.example)',
+    ),
+    'docs/turn.md': page(
+      '# Turn\n\nIt turns.\n\n## First\n\nCut.\n\n## Then\n\nWeld.',
+      'access: public\ndraw: slow/slow',
+    ),
+  });
+  await writeSite(loaded.folder, await build(loaded.folder));
+  heavy = pathToFileURL(`${loaded.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -703,6 +733,67 @@ describe('a reader', { concurrency: 3 }, () => {
     assert.equal(boxes.length, 2);
     for (const { width, height } of boxes) assert.ok(width > 20 && height > 8, `${width} x ${height}`);
     assert.ok(await page.locator('.cover h2', { hasText: 'Costs' }).isVisible());
+  });
+
+  read('a drawing that takes its time, made again for the night, is still at the same step', async page => {
+    const says = (words: string) => page.locator('.near', { hasText: words }).waitFor({ state: 'attached' });
+    await page.goto(`${heavy}#/turn`);
+    await says('By day');
+    await page.evaluate(() => {
+      location.hash = '#/turn#then';
+    });
+    await says('By day, at turn#then');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await says('By night, at turn#then');
+  });
+
+  read('outside the company too, one sees when the cards of a source were read', async page => {
+    await page.goto(`${heavy}#/faults#all`);
+    await calm(page);
+    const day = page.locator('.card.here > .body .brought');
+    assert.ok(await day.isVisible());
+    assert.match(await day.innerText(), /^read on \w+ \d+, \d{4}$/);
+  });
+
+  read('from one place, the map makes no more cards ahead than a reader may want', async page => {
+    await page.goto(`${heavy}#/faults#all`);
+    const made = () => page.locator('.card').count();
+    await page.waitForFunction(() => document.querySelectorAll('.card').length >= 900, null, {
+      timeout: 30_000,
+    });
+    await page.waitForTimeout(1500);
+    assert.ok((await made()) < 1000, `${await made()} cards`);
+  });
+
+  read('at rest the map writes nothing, and it wakes for the mouse', async page => {
+    /** How many images in a row wrote nothing, out of so many. */
+    const stillImages = (most: number) =>
+      page.evaluate(
+        count =>
+          new Promise<number>(done => {
+            let [left, still] = [count, 0];
+            const watch = new MutationObserver(() => {
+              still = -1;
+            });
+            watch.observe(document.documentElement, { attributes: true, childList: true, subtree: true });
+            const look = () => {
+              ++still;
+              if (--left) requestAnimationFrame(look);
+              else done(still);
+            };
+            requestAnimationFrame(look);
+          }),
+        most,
+      );
+    const rests = async () => {
+      for (let tries = 0; tries < 20; ++tries) if ((await stillImages(30)) >= 20) return true;
+      return false;
+    };
+    assert.ok(await rests(), 'it never rests');
+    const card = (await page.locator('.card.top').first().boundingBox())!;
+    await page.mouse.move(card.x + 20, card.y + card.height / 2);
+    assert.ok((await stillImages(4)) < 4, 'it did not wake');
+    assert.ok(await rests(), 'it never rests under a mouse');
   });
 
   read(

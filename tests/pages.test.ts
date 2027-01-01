@@ -134,9 +134,21 @@ test('a long page that begins with a list is read as fast as another', async () 
 });
 
 test('a card has one drawing', async () => {
-  const two = '# The rotor\n\n```dots\nsix\n```\n\n```dots\nseven\n```';
-  const { errors } = await new TestSite({ 'docs/rotor.md': page(two) }).build();
-  assert.match(errors.join(), /rotor\.md:\d+: a section has one drawing/);
+  const [block, table] = [
+    '```dots\nsix\n```',
+    '<!-- @lanes -->\n| step | who | when |\n|---|---|---|\n| Cut | saw | 1 |',
+  ];
+  for (const two of [
+    [block, block],
+    [table, table],
+    [table, block],
+    [block, table],
+  ]) {
+    const { errors } = await new TestSite({
+      'docs/rotor.md': page(`# The rotor\n\n${two.join('\n\n')}`),
+    }).build();
+    assert.match(errors.join(), /rotor\.md:\d+: a section has one drawing/, two.join());
+  }
 });
 
 test('a picture and a file of docs/ go with the card, under a name that tells nothing', async () => {

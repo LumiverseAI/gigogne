@@ -1,6 +1,6 @@
 // Markdown to what a browser shows. Only the tags written here can come out: no HTML goes through.
 import type { Code, Nodes, Table } from 'mdast';
-import { parseMarkdown, plainText } from '../build/markdown.ts';
+import { childrenOf, parseMarkdown, plainText } from '../build/markdown.ts';
 import { isFilm, isPicture, isStoredFile } from '../build/store.ts';
 import { isSafeUrl } from '../build/values.ts';
 import { coloredCode, labelOfLanguage, languageOf } from './colored.ts';
@@ -18,7 +18,11 @@ export const lineHtml = (markdown: string): string =>
   blockHtml(markdown)
     .replace(/^<p>/, '')
     .replace(/<\/p>$/, '');
-export const textOf = (markdown: string): string => (markdown ? plainText(parseMarkdown(markdown)) : '');
+/** Its words, for a search: two blocks that one sees apart are not one word. */
+export const textOf = (markdown: string): string => (markdown ? wordsOf(parseMarkdown(markdown)) : '');
+const HOLDERS: Nodes['type'][] = ['root', 'blockquote', 'list', 'listItem', 'table', 'tableRow'];
+const wordsOf = (node: Nodes): string =>
+  HOLDERS.includes(node.type) ? childrenOf(node).map(wordsOf).filter(Boolean).join(' ') : plainText(node);
 
 function html(node: Nodes): string {
   switch (node.type) {
@@ -46,7 +50,8 @@ function html(node: Nodes): string {
         ? `<ol start="${node.start ?? 1}">${inside(node)}</ol>`
         : `<ul>${inside(node)}</ul>`;
     case 'listItem':
-      return `<li>${node.children.map(c => (c.type === 'paragraph' ? inside(c) : html(c))).join('')}</li>`;
+      // A line of a list is no paragraph, until there are blank lines in it.
+      return `<li>${node.children.map(c => (c.type === 'paragraph' && !node.spread ? inside(c) : html(c))).join('')}</li>`;
     case 'link':
       return isSafeUrl(node.url) ? `<a ${linkAttributes(node.url)}>${inside(node)}</a>` : inside(node);
     case 'image':

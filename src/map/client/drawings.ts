@@ -24,6 +24,8 @@ export class Drawings {
   #living: { node: Node; view: View; live: Live } | null = null;
   /** A link moved: the cards must follow it. */
   hasMoved = false;
+  /** One moved, even a little: the line that leads to it follows. */
+  hasStirred = false;
 
   constructor(modules: DrawingModules, tree: Tree, layout: Layout, isStill: boolean) {
     this.#modules = modules;
@@ -112,6 +114,8 @@ export class Drawings {
     const { name, text = '', picture } = node.card.drawing!;
     const stop = new AbortController();
     let shows: { show(address?: string): void } | undefined;
+    /** The step that the reader came to before the drawing was done. */
+    let waiting: { address: string | undefined } | undefined;
     const fail = (error: unknown) => {
       console.error(`The drawing of "${node.card.title}" failed.`, error);
       stop.abort();
@@ -121,6 +125,7 @@ export class Drawings {
       hasSteps: false,
       stop: () => stop.abort(),
       show(address) {
+        if (!shows) waiting = { address };
         try {
           shows?.show(address);
         } catch (error) {
@@ -131,6 +136,7 @@ export class Drawings {
     const finish = (result?: Awaited<ReturnType<Render>>) => {
       shows = result ?? undefined;
       live.hasSteps = !!shows;
+      if (waiting && !stop.signal.aborted) live.show(waiting.address);
       then?.(live);
     };
 
@@ -193,7 +199,9 @@ export class Drawings {
       const [width, height] = [box.width / area.width, box.height / area.height];
       const isPoint = width < POINT[0] && height < POINT[1];
       const spot: Spot = isPoint ? [x + width / 2, y + height / 2] : [x, y, width, height];
-      if (hasJumped(node.spots[address], spot)) this.hasMoved = true;
+      const before = node.spots[address];
+      if (hasJumped(before, spot)) this.hasMoved = true;
+      if (String(before) !== String(spot)) this.hasStirred = true;
       node.spots[address] = spot;
     }
   }
