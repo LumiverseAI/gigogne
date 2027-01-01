@@ -94,6 +94,8 @@ const ARROW = `export const render = (host, card) => {
 };`;
 let browser: Browser;
 let site: string;
+/** With one card on its first page. */
+let alone: string;
 
 before(async () => {
   const { folder } = new TestSite({});
@@ -119,6 +121,11 @@ ${config.replace('extensions: {', 'extensions: { arrow, ')}`,
   );
   await writeSite(folder, await build(folder));
   site = pathToFileURL(`${folder}/out/public/index.html`).href;
+  const other = new TestSite({
+    'docs/pump.md': page('# The pump\n\nIt pushes.\n\n## Its rotor\n\nIt turns.'),
+  });
+  await writeSite(other.folder, await build(other.folder));
+  alone = pathToFileURL(`${other.folder}/out/public/index.html`).href;
   browser = await openBrowser();
 });
 after(() => browser.close());
@@ -522,7 +529,7 @@ describe('a reader', { concurrency: 3 }, () => {
       const [sign, tag] = await page
         .locator('.card.here')
         .evaluate(near =>
-          ['.from-far', '.tag'].map(q => Number(getComputedStyle(near.querySelector(q)!).opacity)),
+          ['.cover', '.head:not(.cover)'].map(q => Number(getComputedStyle(near.querySelector(q)!).opacity)),
         );
       assert.ok(
         sign! < 0.05 && tag! > 0.95,
@@ -738,4 +745,80 @@ describe('a reader', { concurrency: 3 }, () => {
     },
     { at: '#/code#turn', ...PHONE },
   );
+
+  for (const [where, options] of [
+    ['a computer', {}],
+    ['a phone', PHONE],
+    ['a small phone', { ...PHONE, viewport: { width: 360, height: 676 } }],
+  ] as const)
+    read(
+      `on ${where}, a map at rest shows its words whole, in their card, at any zoom`,
+      async page => {
+        const wrong = () =>
+          page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>('.card')].flatMap(card => {
+              const room = card.getBoundingClientRect();
+              const title = card.querySelector('.head:not(.cover) h2')?.textContent;
+              if (!room.width || !title) return [];
+              // Around a card that one is in, the words go away with the zoom.
+              if (room.width > innerWidth) return [];
+              const shown = [...card.querySelectorAll<HTMLElement>('.lead')].map(lead => ({
+                share:
+                  Number(getComputedStyle(lead).opacity) *
+                  Number(getComputedStyle(lead.parentElement!).opacity),
+                box: lead.getBoundingClientRect(),
+              }));
+              const isHalf = shown.some(({ share }) => share > 0.03 && share < 0.97);
+              const isTwice = shown.filter(({ share }) => share > 0.03).length > 1;
+              const isOut = shown.some(
+                ({ share, box }) => share > 0.03 && (box.left < room.left - 1 || box.right > room.right + 1),
+              );
+              return isHalf || isTwice || isOut ? [{ title, isHalf, isTwice, isOut }] : [];
+            }),
+          );
+        /** One goes to the card in small steps. Returns which share of the screen it takes. */
+        const nearer = () =>
+          page.evaluate(() => {
+            const cards = [...document.querySelectorAll<HTMLElement>('.card')];
+            const card = cards.find(c => c.querySelector('h2')?.textContent === 'How it works')!;
+            const { left, top, width } = card.getBoundingClientRect();
+            const at = { clientX: left + width / 2, clientY: top + width / 4 };
+            const more = { deltaY: -18, ctrlKey: true, bubbles: true, cancelable: true };
+            document.getElementById('map')!.dispatchEvent(new WheelEvent('wheel', { ...at, ...more }));
+            return width / innerWidth;
+          });
+        const shares: number[] = [];
+        for (let share = 0; share < 0.8 && shares.length < 24; shares.push(share)) {
+          assert.deepEqual(await wrong(), [], `when the card takes ${share} of the screen`);
+          share = await nearer();
+          await calm(page);
+        }
+        assert.ok(shares.at(-1)! > 0.8 && shares.length > 5, `it went by ${shares}`);
+      },
+      options,
+    );
+
+  for (const [width, height] of [
+    [360, 676],
+    [390, 844],
+    [768, 1024],
+  ] as const)
+    read(
+      `on a screen of ${width} by ${height}, one enters a card that is alone, and comes back`,
+      async page => {
+        await page.goto(alone);
+        await calm(page);
+        assert.equal(await here(page), '');
+        await page.touchscreen.tap(...(await middleOf(page, 'The pump')));
+        await calm(page);
+        assert.equal(await here(page), 'pump');
+        const size = await page
+          .locator('.card.here')
+          .evaluate(card => card.getBoundingClientRect().width / innerWidth);
+        assert.ok(size > (width < 760 ? 0.9 : 0.6), `it takes ${size} of the screen`);
+        await press(page, 'Escape');
+        assert.equal(await here(page), '');
+      },
+      { ...PHONE, viewport: { width, height } },
+    );
 });

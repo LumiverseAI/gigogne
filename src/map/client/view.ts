@@ -42,8 +42,12 @@ export class View {
   /** The scale of its head at this moment. */
   scale = 1;
 
-  /** From 0, it is far, to 1, it is read. */
+  /** From 0, it is far, to 1, it fills the map. */
   nearness = -1;
+  /** One reads it, or sees it from far. Absent: nobody knows yet. */
+  isNear?: boolean;
+  /** How much of each is seen, from 0 to 1: of what one reads, and of the parts that are there from far. */
+  seen: { near?: number; title?: number; lead?: number; tag?: number; picture?: number } = {};
   /** How far its title is, from 0 to 1, between its place in the cover and its place in the head. */
   way = -1;
   readonly #styles = new Map<HTMLElement, number>();

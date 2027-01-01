@@ -1,7 +1,7 @@
 // The cards on the screen: each has its elements, its words when it comes near, and one place for each image.
 
 import { escapeHtml } from '../escape.ts';
-import type { Camera } from './camera.ts';
+import { type Camera, READ } from './camera.ts';
 import { byId, newElement } from './dom.ts';
 import type { Drawings } from './drawings.ts';
 import type { Layout } from './layout.ts';
@@ -29,11 +29,15 @@ const WRITING_MOVING = 4;
 const WRITING_STILL = 8;
 /** What is written before the eyes of the reader comes in this many seconds. */
 const APPEAR = 0.18;
+/** The words from far leave their place to those from near, or the contrary, in this many. */
+const TURN = 0.24;
 
 /** What a card has from the one around it. */
 interface Around {
   opacity: number;
   nearness: number;
+  /** One reads it. */
+  isNear: boolean;
   /** How far it floats from its place, in pixels. */
   shift: [x: number, y: number];
 }
@@ -350,7 +354,7 @@ export class Cards {
     this.#missing = [];
     for (const i of [0, 1] as const)
       this.#push[i] = mix(this.#push[i], this.mouse[i], 1 - Math.exp(-seconds * 6));
-    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, shift: [0, 0] }, here, time);
+    this.#paint(this.#tree.root, { opacity: 1, nearness: 1, isNear: true, shift: [0, 0] }, here, time);
     this.#paintLines(here);
     // Who wants no movement sees none that a long image could stop.
     this.#writeMissing(this.#isStill ? Infinity : isMoving ? WRITING_MOVING : WRITING_STILL);
@@ -375,11 +379,24 @@ export class Cards {
     return Math.min(1, share + this.#seconds / APPEAR);
   }
 
+  /**
+   * Words are there, or they are not, and what is between the two lasts a moment. If it depended on the zoom, a map at
+   * rest would show them half erased, or those from far under those from near.
+   */
+  #turned(was: number | undefined, isThere: boolean): number {
+    const goal = Number(isThere);
+    const step = this.#isStill ? 1 : this.#seconds / TURN;
+    const share = was === undefined ? goal : was + clamp(-step, goal - was, step);
+    if (share !== goal) this.isWriting = true;
+    return share;
+  }
+
   hide(node: Node) {
     const view = this.#views.get(node);
     if (!view) return;
     if (view.isOn) {
       view.isOn = false;
+      view.seen = {};
       view.element.style.display = 'none';
       if (this.#drawings.living === node) this.#drawings.stop();
     }
@@ -411,7 +428,8 @@ export class Cards {
     const y = (top - this.#camera.y) * scale + region.y + region.height / 2 + dy;
 
     const isOut = x > innerWidth || y > innerHeight || x + w < 0 || y + h < 0;
-    const opacity = around.opacity * smooth(SMALLEST, SMALLEST * 2, w);
+    node.seen = this.#turned(isOut ? undefined : node.seen, w > SMALLEST);
+    const opacity = around.opacity * node.seen;
     if (opacity < 0.02 || isOut) {
       this.hide(node);
       return;
@@ -437,18 +455,18 @@ export class Cards {
     });
     view.element.classList.toggle('here', node === here);
     // One enters a card before one enters what is in it.
-    view.setInert(around.nearness < 0.5);
+    view.setInert(!around.isNear);
     if (view.isCovered) {
       // The title takes longer than the rest: it would else become smaller in a card that becomes bigger.
       const way = isRoot ? 1 : smooth(0.28, 0.85, size);
       if (Math.abs(nearness - view.nearness) + Math.abs(way - view.way) > 0.001)
         this.#comeNear(node, view, nearness, way);
-      if (node.drawingArea) this.#paintDrawing(node, view, size);
       this.#paintWords(node, view, size, unit);
+      if (node.drawingArea) this.#paintDrawing(node, view, size);
       this.#cutPaper(node, view);
     }
 
-    const shown = isRoot || node.isPicture ? 1 : smooth(0.45, 0.85, size);
+    const shown = isRoot || node.isPicture ? 1 : (view.seen.near ?? 0);
     const isCut = this.#isCut(node);
     const long = node.kids.find(kid => kid.unrolled || kid.reach);
     for (const kid of node.kids) {
@@ -458,7 +476,12 @@ export class Cards {
       // A long card lies over those below it: nothing of them comes out from under it.
       if (long && kid !== long && this.#isOver(long, kid))
         isThere *= 1 - Math.max(long.unrolled, long.reach ? 1 : 0);
-      const inside: Around = { opacity: opacity * shown * isThere, nearness, shift: [dx, dy] };
+      const inside: Around = {
+        opacity: opacity * shown * isThere,
+        nearness,
+        isNear: !!view.isNear,
+        shift: [dx, dy],
+      };
       if (inside.opacity > 0.02 && kid.goal) this.#paint(kid, inside, here, time);
       else this.hide(kid);
     }
@@ -510,54 +533,64 @@ export class Cards {
       [view.head, view.headTitle],
     ] as const)
       part.style.transform = `translate(${x}px,${y - titleTop * view.scale}px) scale(${view.scale})`;
-    const isRead = smooth(0.55, 1, nearness) > 0.6;
-    for (const part of [view.body, view.rows, view.more]) part.style.pointerEvents = isRead ? '' : 'none';
-    view.enter.style.display = nearness > 0.5 ? 'none' : '';
+    // A sentence keeps its own size: its lines are cut for it, and would else go out of the card.
+    for (const [part, scale] of [
+      ['cover', view.farScale],
+      ['head', node.headScale],
+    ] as const) {
+      const lead = view.part(part, '.lead');
+      if (lead) lead.style.transform = `scale(${scale / view.scale})`;
+    }
+  }
+
+  /** One reads a card, or sees it from far. What it does under a finger follows. */
+  #turnTo(view: View, isNear: boolean) {
+    if (view.isNear === isNear) return;
+    view.isNear = isNear;
+    for (const part of [view.body, view.rows, view.more]) part.style.pointerEvents = isNear ? '' : 'none';
+    view.enter.style.display = isNear ? 'none' : '';
   }
 
   #paintDrawing(node: Node, view: View, size: number) {
     const isLive = this.#drawings.living === node;
-    const { nearness } = view;
+    const { near = 0 } = view.seen;
     // Without a living drawing the picture stays, until the reader is inside one of its cards.
-    view.setOpacity(view.far, isLive ? 1 - smooth(0.25, 0.6, nearness) : 1 - smooth(1.6, 2.8, size));
+    view.setOpacity(view.far, isLive ? 1 - smooth(0.5, 1, near) : 1 - smooth(1.6, 2.8, size));
     if (!isLive) return;
-    const near = smooth(0.3, 0.65, nearness);
-    view.setOpacity(view.near, near);
-    view.near.style.pointerEvents = near > 0.8 ? '' : 'none';
+    view.setOpacity(view.near, smooth(0, 0.5, near));
+    view.near.style.pointerEvents = view.isNear ? '' : 'none';
   }
 
   /** Words too small to be read are not shown; nor are those of a card when the reader is far inside it. */
   #paintWords(node: Node, view: View, size: number, unit: number) {
-    const pixel = view.scale * unit;
-    const isComing = smooth(0.4, 1, view.nearness);
     // With nothing inside, there is nowhere further to go: one zooms to read its words.
     const isLast = !node.kids.length && !node.drawingArea;
     const around = isLast ? 1 : node.up ? 1 - smooth(1.6, 2.8, size) : 1 - smooth(1.25, 2.2, size);
     view.coverShare = this.#appear(view.coverShare);
     if (view.isWritten) view.wordsShare = this.#appear(view.wordsShare);
-    const [lead, tag] = [smooth(7, 9.5, 30 * pixel), smooth(6, 8, 25 * pixel)];
-    // Its lines are cut elsewhere from far and from near: the second lies over the first before that one goes.
-    const isHead = view.isWritten ? smooth(0.3, 0.46, view.nearness) * view.wordsShare : 0;
-    const isCover = node.up
-      ? 1 - smooth(0.36, 0.54, view.nearness) * (view.isWritten ? view.wordsShare : 0)
-      : 0;
+    // It is left from a little further than it is read: a finger that trembles does not make it blink.
+    this.#turnTo(view, view.isWritten && size > (view.isNear ? READ - 0.03 : READ));
+    const { seen } = view;
+    seen.near = this.#turned(seen.near, !!view.isNear);
+    // Its title stays: the second lies over the first before that one goes. Its sentence has other lines from near:
+    // one goes, and then the other comes.
+    const [first, second] = [smooth(0, 0.5, seen.near), smooth(0.5, 1, seen.near)];
     // In a list its title is beside it already, until that one goes away.
     const isSaid = node.row ? smooth(0.13, 0.26, size) : 1;
-    const seen = around * isSaid * smooth(4, 7, 62 * pixel);
-    view.setOpacity(view.cover, seen * isCover * view.coverShare);
-    view.setOpacity(view.head, seen * isHead);
-    view.setOpacity(view.part('cover', '.lead'), mix(view.farLead, 1, isComing) * lead);
-    view.setOpacity(view.part('cover', '.tag'), mix(view.farTag, 1, isComing) * tag);
-    view.setOpacity(view.sign, 1 - smooth(0, 0.4, mix(view.farTag, 1, isComing) * tag));
-    view.setOpacity(view.part('head', '.lead'), lead);
-    view.setOpacity(view.part('head', '.tag'), tag);
-    const rest = smooth(0.55, 1, view.nearness);
-    const [least, easy] = node.row ? [24, 40] : [70, 130];
-    const isSeen = node.isPicture && node.isText ? smooth(least, easy, view.screen[2]) : 0;
-    view.setOpacity(view.body, around * Math.max(rest, isSeen) * view.wordsShare);
-    const isList = node.isPicture ? smooth(least, easy, view.screen[2]) : 0;
-    view.setOpacity(view.rows, around * Math.max(rest, isList) * view.coverShare);
-    view.setOpacity(view.more, around * rest);
+    seen.title = this.#turned(seen.title, 62 * view.scale * unit > 5.5);
+    seen.lead = this.#turned(seen.lead, !!view.farLead && 30 * view.farScale * unit > 8.2);
+    seen.tag = this.#turned(seen.tag, !!view.farTag && 25 * view.scale * unit > 7);
+    view.setOpacity(view.cover, around * isSaid * seen.title * (1 - second) * view.coverShare);
+    view.setOpacity(view.head, around * isSaid * seen.title * first);
+    view.setOpacity(view.part('cover', '.lead'), seen.lead * (1 - first));
+    view.setOpacity(view.part('cover', '.tag'), seen.tag);
+    view.setOpacity(view.sign, 1 - seen.tag);
+    view.setOpacity(view.part('head', '.lead'), second);
+    const least = node.row ? 32 : 100;
+    seen.picture = this.#turned(seen.picture, node.isPicture && view.screen[2] > least);
+    view.setOpacity(view.body, around * Math.max(second, node.isText ? seen.picture : 0) * view.wordsShare);
+    view.setOpacity(view.rows, around * Math.max(second, seen.picture) * view.coverShare);
+    view.setOpacity(view.more, around * second);
     const visibility = around < 0.01 ? 'hidden' : '';
     for (const part of [view.cover, view.head, view.body, view.rows, view.picture])
       if (part.style.visibility !== visibility) part.style.visibility = visibility;

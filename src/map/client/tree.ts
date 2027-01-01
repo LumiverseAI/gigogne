@@ -56,6 +56,8 @@ export interface Node {
   unrolled: number;
   /** How far its paper goes for a long card in it that is unrolled. */
   reach: number;
+  /** From 0, it is too small to be drawn, to 1. Absent: it is not on the screen. */
+  seen?: number;
   /** How its drawing shows its cards. */
   mode: 'none' | 'places' | 'points';
 }

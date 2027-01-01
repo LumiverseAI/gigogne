@@ -3,6 +3,9 @@ import type { Layout } from './layout.ts';
 import { clamp, mix, smooth } from './math.ts';
 import type { Node, Tree } from './tree.ts';
 
+/** A card that takes this share of the map is the one that one reads. Seen from its parent, a card alone takes less. */
+export const READ = 0.68;
+
 /** The part of the screen where the map is seen: a panel may stand beside it. */
 export interface Region {
   x: number;
@@ -179,7 +182,7 @@ export class Camera {
       });
       // A long card that is read lies over those below it.
       const kid = under.find(({ unrolled, reach }) => unrolled || reach) ?? under[0];
-      if (!kid || (isRead && this.scale / this.scaleOf(kid) <= 0.62)) return node;
+      if (!kid || (isRead && this.scale / this.scaleOf(kid) <= READ)) return node;
       node = kid;
     }
   }

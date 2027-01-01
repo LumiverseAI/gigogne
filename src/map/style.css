@@ -206,6 +206,7 @@ noscript {
 }
 .lead {
   overflow-wrap: anywhere;
+  transform-origin: 0 0;
   margin: 16px 0 0;
   font-size: 30px;
   line-height: 1.36;
