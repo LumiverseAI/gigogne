@@ -786,6 +786,31 @@ describe('from one build to the next', () => {
     assert.ok(built.seenBy('internal').includes('Fault of customer 11'));
   });
 
+  test('the old ones are shown to nobody new: one that was cleaned, then opened, still has its old words', async () => {
+    const faults = Array.from({ length: 12 }, (_, i) => ({ ...open, id: `F-${i}` }));
+    const was: Ticket[] = [
+      { id: 'F-20', title: 'It hums at Acme' },
+      { id: 'F-21', title: 'The partner pays forty percent', access: 'partner' },
+      { id: 'F-22', title: 'The board sells the pump', access: 'board' },
+      { id: 'F-23', title: 'Ada Kern leaves in March', access: [] },
+    ];
+    const cleaned = ['F-20', 'F-21'].map(id => ({ id, title: 'It hums at a customer', access: 'public' }));
+    const { after, built } = await buildTwice(
+      tracked(tracker(), MARK, ...faults, ...was),
+      service(open, ...cleaned),
+    );
+    assert.match(built.warnings.join(), /brings 3 cards, and brought 16/);
+    const seenBy = (audience: string) =>
+      was.filter(({ title }) => built.seenBy(audience).includes(title)).map(({ id }) => id);
+    assert.deepEqual(['public', 'partner', 'internal', 'board'].map(seenBy), [
+      [],
+      ['F-21'],
+      ['F-20', 'F-21'],
+      ['F-20', 'F-21', 'F-22'],
+    ]);
+    for (const { title } of was) assert.ok(!after.includes(title), title);
+  });
+
   test('an assistant is told that a card is gone, and not which', async () => {
     const older = await new TestSite(rotor('## It hums at Acme\n\nSince May.')).build();
     const newer = await new TestSite(rotor('')).build();
