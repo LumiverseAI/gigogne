@@ -592,8 +592,7 @@ export class Cards {
     view.setOpacity(view.rows, around * Math.max(second, seen.picture) * view.coverShare);
     view.setOpacity(view.more, around * second);
     const visibility = around < 0.01 ? 'hidden' : '';
-    for (const part of [view.cover, view.head, view.body, view.rows, view.picture])
-      if (part.style.visibility !== visibility) part.style.visibility = visibility;
+    if (view.picture.style.visibility !== visibility) view.picture.style.visibility = visibility;
   }
 
   /** From each point of a drawing to the card that tells about it. */

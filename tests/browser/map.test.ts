@@ -87,6 +87,12 @@ Result Stop();
 | --- | --- | --- |
 | \`timesPerMinute\` | \`std::unordered_map<Rotor,Speed>\` | How fast each rotor turns when nobody touches it |
 | \`name\` | \`Name\` | Its name |`;
+const TOLD = `# Told
+
+<!-- @setting #needle least=6 best=9 most=12 unit=bar access=public -->
+## Move the needle yourself
+
+Drag the needle, or turn it by its round handle: the pressure in the cup changes at once, the one in the boiler does not. Then let it go.`;
 const ARROW = `export const render = (host, card) => {
   const link = host.appendChild(document.createElement('a'));
   link.href = '#' + card.cards[0].address;
@@ -107,6 +113,7 @@ before(async () => {
   writeFileSync(`${folder}/docs/few.md`, page(FEW));
   writeFileSync(`${folder}/docs/deep.md`, page(DEEP));
   writeFileSync(`${folder}/docs/code.md`, page(CODE));
+  writeFileSync(`${folder}/docs/told.md`, page(TOLD));
   writeFileSync(`${folder}/arrow.browser.js`, ARROW);
   writeFileSync(
     `${folder}/signs.json`,
@@ -286,6 +293,21 @@ describe('a reader', { concurrency: 3 }, () => {
     },
     { at: '#/machine#the-pressure' },
   );
+
+  for (const screen of [PHONE, { viewport: DESKTOP }])
+    read(
+      `at ${screen.viewport.width}, the words that one saw from far take no finger from near`,
+      async page => {
+        const taken = await page.locator('.card.here > .cover .lead').evaluate(lead => {
+          const { x, y, width, height } = lead.getBoundingClientRect();
+          const shares = [0.1, 0.3, 0.5, 0.7, 0.9];
+          const points = shares.flatMap(h => shares.map(v => [x + h * width, y + v * height]));
+          return points.filter(([left, top]) => lead.contains(document.elementFromPoint(left!, top!)));
+        });
+        assert.deepEqual(taken, []);
+      },
+      { ...screen, at: '#/told#needle' },
+    );
 
   read(
     'on a phone, a finger moves the map and a tap enters',

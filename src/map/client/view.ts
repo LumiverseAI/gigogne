@@ -102,6 +102,7 @@ export class View {
     this.#styles.clear();
   }
 
+  /** What one does not see is not there: it takes no finger, and hides nothing under it. */
   setOpacity(element: HTMLElement | null, opacity: number) {
     if (!element) return;
     const change = Math.abs((this.#styles.get(element) ?? -1) - opacity);
@@ -109,5 +110,6 @@ export class View {
     if (!change || (change < 0.01 && opacity > 0 && opacity < 1)) return;
     this.#styles.set(element, opacity);
     element.style.opacity = String(opacity);
+    element.style.visibility = opacity ? '' : 'hidden';
   }
 }
