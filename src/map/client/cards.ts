@@ -2,7 +2,7 @@
 
 import { escapeHtml } from '../escape.ts';
 import { type Camera, READ } from './camera.ts';
-import { byId, newElement } from './dom.ts';
+import { byId } from './dom.ts';
 import type { Drawings } from './drawings.ts';
 import type { Layout } from './layout.ts';
 import { clamp, mix, smooth } from './math.ts';
@@ -289,10 +289,9 @@ export class Cards {
     if (this.#layout.isTall)
       for (const table of view.body.querySelectorAll('table'))
         if (table.rows[0]!.cells.length > MOST_COLUMNS) stackRows(table);
-    if (!brought || node.up?.card.brought) return;
-    const foot = view.body.querySelector<HTMLElement>('.foot') ?? newElement('p', 'foot', view.body);
-    const line = newElement('span', brought.isOld ? 'brought old' : 'brought', foot);
-    line.textContent = `${brought.isOld ? this.#words.isOld : this.#words.readOn} ${brought.day}`;
+    if (!brought) return;
+    const day = `${brought.isOld ? this.#words.isOld : this.#words.readOn} ${brought.day}`;
+    for (const line of view.body.querySelectorAll('.brought')) line.textContent = day;
   }
 
   /** Where the same code is in several languages, only the one that the reader chose is there. */
