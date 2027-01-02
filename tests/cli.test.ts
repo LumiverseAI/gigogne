@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { after, describe, test } from 'node:test';
 import { page, TestSite } from './site.ts';
@@ -163,6 +163,22 @@ test('dev shows the site, makes it again on a change, and answers only this mach
   ])
     assert.equal((await get(path)).status, 404, path);
 
+  let loaded = 0;
+  const reader = request({ host: '127.0.0.1', port: PORT, path: '/gigogne-events' }, response =>
+    response.on('data', piece => {
+      if (`${piece}`.includes('data: made')) ++loaded;
+    }),
+  );
+  reader.end();
+  // A file that changes nothing that one sees: the site is made, and who reads stays where they are.
+  const out = `${site.folder}/out/public/index.html`;
+  const before = statSync(out).mtimeMs;
+  site.write({ 'notes.txt': 'To do.' });
+  await until(async () => statSync(out).mtimeMs !== before);
+
   site.write({ 'docs/rotor.md': page('# The rotor\n\nIt stopped.') });
   await until(async () => (await get('/')).body.includes('It stopped.'));
+  await until(async () => loaded > 0);
+  assert.equal(loaded, 1);
+  reader.destroy();
 });
