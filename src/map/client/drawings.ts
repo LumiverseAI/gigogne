@@ -61,7 +61,14 @@ export class Drawings {
     const [left, top, width, height] = node.drawingArea!;
     const host = view.near;
     Object.assign(view.picture.style, { width: `${width}px`, height: `${height}px` });
-    host.style.cssText = `left:${left}px; top:${top}px; width:${width}px; height:${height}px; opacity:0`;
+    Object.assign(host.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+    });
+    // Through the view, which writes no opacity twice: it would else believe that the last drawing here is still seen.
+    view.setOpacity(host, 0);
     this.#living = { node, view, live: this.#render(node, host, false) };
   }
 
