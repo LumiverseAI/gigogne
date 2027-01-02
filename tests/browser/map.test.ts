@@ -102,6 +102,11 @@ const SHOT = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
   'base64',
 );
+/** All of it is black: 1280 x 720. */
+const WIDE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAABQAAAALQAQAAAADnBuD7AAAAh0lEQVR42u3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4GsTfAAGc95RKAAAAAElFTkSuQmCC',
+  'base64',
+);
 const pictures = (name: string, length: number) =>
   `# ${name}s\n\n${Array.from({ length }, (_, i) => `## ${name} ${i}\n\n![A rotor](shot.png)`).join('\n\n')}`;
 const ARROW = `export const render = (host, card) => {
@@ -180,9 +185,11 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
     'gigogne.config.ts': WITH_ARROW,
     'arrow.browser.js': ARROW,
     'docs/posters.md': page(pictures('Poster', 3)),
+    'docs/views.md': page('# Views\n\n## View 0\n\n![The works](wide.png)\n\n## View 1\n\nWords.'),
     'docs/stamps.md': page(pictures('Stamp', 9), 'access: public\ndraw: arrow/arrow'),
   });
   writeFileSync(`${pictured.folder}/docs/shot.png`, SHOT);
+  writeFileSync(`${pictured.folder}/docs/wide.png`, WIDE);
   await writeSite(pictured.folder, await build(pictured.folder));
   album = pathToFileURL(`${pictured.folder}/out/public/index.html`).href;
   const filmed = new TestSite({
@@ -824,6 +831,26 @@ describe('a reader', { concurrency: 3 }, () => {
         assert.deepEqual(seen, [isSeen ? '1' : '0']);
       },
     );
+
+  read('a big picture is a small copy from far, as wide as itself, and itself from near', async page => {
+    await page.goto(`${album}#/views`);
+    const copy = page
+      .locator('.card', { has: page.locator('.cover h2', { hasText: 'View 0' }) })
+      .last()
+      .locator('.far canvas');
+    await copy.waitFor();
+    assert.equal(await copy.getAttribute('aria-label'), 'The works');
+    const [pixels, width, height, room] = await copy.evaluate((canvas: HTMLCanvasElement) => {
+      const { width, height } = canvas.getBoundingClientRect();
+      return [canvas.width, width, height, canvas.parentElement!.getBoundingClientRect().width] as const;
+    });
+    assert.equal(pixels, 640);
+    assert.ok(Math.abs(width / height - 16 / 9) < 0.02, `it is ${width} x ${height}`);
+    assert.ok(width > 0.9 * room, `it takes ${width} of ${room}`);
+    await page.goto(`${album}#/views#view-0`);
+    await calm(page);
+    assert.ok(await page.locator('.near img').isVisible());
+  });
 
   read('a card that comes back on the screen is not laid out again', async page => {
     await page.goto(`${heavy}#/turn`);

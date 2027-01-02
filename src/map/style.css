@@ -578,7 +578,7 @@ noscript {
   color: inherit;
 }
 /* A picture of the page: whole, in the middle of its place. */
-.picture > div > :is(img, video) {
+.picture > div > :is(img, video, .copied) {
   position: absolute;
   inset: 0;
   max-width: 100%;
@@ -596,7 +596,7 @@ noscript {
 .far {
   pointer-events: none;
 }
-.far canvas {
+.far canvas:not(.copied) {
   width: 100%;
   height: 100%;
 }

@@ -778,6 +778,7 @@ export class Cards {
       if (isLate()) return;
       if (node.goal) this.#writeWords(node);
     }
+    if (this.#drawings.keepOneSmall()) return;
     const { nodes } = this.#tree;
     for (; this.#next < Math.min(nodes.length, MADE_AHEAD); ++this.#next) {
       if (isLate()) return;

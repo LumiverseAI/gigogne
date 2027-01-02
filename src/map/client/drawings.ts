@@ -11,8 +11,17 @@ interface Live {
   hasSteps: boolean;
 }
 
+/** A picture that is still the whole file, and its room. */
+interface Whole {
+  image: HTMLImageElement;
+  width: number;
+  height: number;
+}
+
 /** A link smaller than this is a point of the drawing. */
 const POINT: [width: number, height: number] = [0.06, 0.12];
+/** From far a picture of the page is a copy of this width, in pixels, at most. */
+const FAR_WIDTH = 640;
 
 export class Drawings {
   readonly #modules: DrawingModules;
@@ -20,6 +29,8 @@ export class Drawings {
   readonly #layout: Layout;
   readonly #isStill: boolean;
   readonly #probed = new Set<Node>();
+  /** The pictures of the pages that are seen from far as the whole file, each with its room. */
+  readonly #whole: Whole[] = [];
   /** One drawing lives at a time, the nearest to the reader: a 3D scene or a video may then be shared by all. */
   #living: { node: Node; view: View; live: Live } | null = null;
   /** A link moved: the cards must follow it. */
@@ -75,8 +86,9 @@ export class Drawings {
     this.#layout.inside(node);
     const [, , width, height] = node.drawingArea!;
     const host = view.near;
-    const { display } = view.element.style;
-    Object.assign(view.element.style, { opacity: '0', display: '' });
+    const isAway = view.element.classList.contains('away');
+    view.element.classList.remove('away');
+    view.element.style.opacity = '0';
     view.picture.style.display = '';
     host.style.cssText = `left:0; top:0; width:${width}px; height:${height}px; opacity:0`;
     this.#render(node, host, false, live => {
@@ -84,7 +96,7 @@ export class Drawings {
       node.hasSteps = live.hasSteps && node.shown.some(row => !node.spots[row.card.address]);
       live.stop();
       host.replaceChildren();
-      view.element.style.display = display;
+      view.element.classList.toggle('away', isAway);
       view.written = '';
       this.#layout.inside(node);
       this.hasMoved = true;
@@ -107,6 +119,20 @@ export class Drawings {
       for (const canvas of host.querySelectorAll('canvas')) keepPicture(canvas);
       live.stop();
     });
+    const image = node.card.drawing!.picture && host.querySelector('img');
+    if (image) this.#whole.push({ image, width, height });
+  }
+
+  /**
+   * While nothing moves, puts a small copy in the place of one of them: to read the file takes the time of an image.
+   * Returns whether there was one.
+   */
+  keepOneSmall(): boolean {
+    const next = this.#whole.findIndex(({ image }) => image.complete);
+    if (next < 0) return false;
+    const [{ image, width, height }] = this.#whole.splice(next, 1) as [Whole];
+    if (image.naturalWidth > FAR_WIDTH) image.replaceWith(smallCopy(image, width, height));
+    return true;
   }
 
   /** `then`: it is drawn. When it fails there is nothing, and the reader has the words. */
@@ -226,6 +252,24 @@ function shapeOf({ card, kids }: Node): SiteCard {
     fields,
     cards: kids.map(shapeOf),
   };
+}
+
+/**
+ * The browser reads the whole file of a picture again each time that the map is drawn at another size, and for twenty
+ * pictures at once the map would stop. It does not for a canvas.
+ */
+function smallCopy(image: HTMLImageElement, width: number, height: number): HTMLCanvasElement {
+  const { naturalWidth, naturalHeight, alt } = image;
+  const copy = document.createElement('canvas');
+  Object.assign(copy, { className: 'copied', role: 'img', ariaLabel: alt });
+  Object.assign(copy, { width: FAR_WIDTH, height: Math.round((FAR_WIDTH * naturalHeight) / naturalWidth) });
+  const share = Math.min(1, width / naturalWidth, height / naturalHeight);
+  Object.assign(copy.style, { width: `${naturalWidth * share}px`, height: `${naturalHeight * share}px` });
+  // In the memory of the page: on the graphics card each copy would be a layer of its own.
+  const pen = copy.getContext('2d', { willReadFrequently: true })!;
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(image, 0, 0, copy.width, copy.height);
+  return copy;
 }
 
 function keepPicture(canvas: HTMLCanvasElement) {
