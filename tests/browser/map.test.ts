@@ -313,6 +313,51 @@ describe('a reader', { concurrency: 3 }, () => {
     assert.equal(await here(page), '');
   });
 
+  read(
+    'on a flight the browser moves the map by itself, and what is drawn fills the screen',
+    async page => {
+      const flown = await page.evaluate(async () => {
+        const [map, sheet] = ['map', 'sheet'].map(id => document.getElementById(id)!) as [
+          HTMLElement,
+          HTMLElement,
+        ];
+        /** At each image of the flight, what is not filled of the screen a little later: the page may be late. */
+        const gaps: number[] = [];
+        location.hash = '#/';
+        while (map.dataset.here !== '' || map.dataset.moving === 'true') {
+          await new Promise(requestAnimationFrame);
+          const effect = sheet.getAnimations()[0]?.effect as KeyframeEffect | undefined;
+          if (!effect) continue;
+          const { progress, duration } = effect.getComputedTiming();
+          const later = Math.min(1, progress! + 50 / Number(duration));
+          const frame = effect.getKeyframes().findLast(({ computedOffset }) => computedOffset <= later)!;
+          const { a: stretch, e: left, f: top } = new DOMMatrix(String(frame.transform));
+          // The picture goes out of the screen by this share of it on each side.
+          const gap = (start: number, size: number) =>
+            Math.max(start - 0.3 * size * stretch, size - start - 1.3 * size * stretch);
+          gaps.push(Math.max(gap(left, innerWidth), gap(top, innerHeight)));
+        }
+        return { gaps, left: sheet.getAnimations().length };
+      });
+      assert.ok(flown.gaps.length, 'the page moved the map at each image');
+      assert.ok(Math.max(...flown.gaps) < 1, `a side of ${Math.max(...flown.gaps)} pixels is empty`);
+      assert.equal(flown.left, 0);
+    },
+    { at: '#/machine/grinder' },
+  );
+
+  read('the wheel takes the map out of a flight', async page => {
+    await page.evaluate(async () => {
+      location.hash = '#/machine';
+      for (let image = 0; image < 5; ++image) await new Promise(requestAnimationFrame);
+    });
+    await page.mouse.move(DESKTOP.width / 2, DESKTOP.height / 2);
+    await page.mouse.wheel(0, 2400);
+    await calm(page);
+    assert.equal(await here(page), '');
+    assert.equal(await page.evaluate(() => document.getElementById('sheet')!.getAnimations().length), 0);
+  });
+
   read('a click enters, and the button of the browser goes back', async page => {
     await page.mouse.click(...(await middleOf(page, 'What we promise')));
     await calm(page);
@@ -587,7 +632,11 @@ describe('a reader', { concurrency: 3 }, () => {
         const drawn = layers?.filter(layer => layer.drawsContent) ?? [];
         most = Math.max(
           most,
-          drawn.reduce((sum, { width, height }) => sum + width * height, 0),
+          drawn.reduce((sum, { width, height, transform }) => {
+            // A card that is a picture of its own has the size it was written in, and is kept no bigger than it is seen.
+            const scale = Math.min(1, transform?.[0] ?? 1);
+            return sum + width * height * scale ** 2;
+          }, 0),
         );
       });
       await browser.send('DOM.enable');
