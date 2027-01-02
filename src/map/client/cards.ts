@@ -256,12 +256,10 @@ export class Cards {
     for (const kid of this.#tree.wantedKids(node).slice(0, MADE_BEFORE)) if (kid.goal) this.#writeCover(kid);
   }
 
-  /** A browser measures only what is on the page. */
-  #measuring({ element: { style } }: View, act: () => void) {
-    const { display, opacity } = style;
-    if (display) Object.assign(style, { display: '', opacity: '0' });
+  /** Of a card that is away the browser measures the words too, when it is asked. Then all of it has its place. */
+  #measuring(view: View, act: () => void) {
     act();
-    if (display) Object.assign(style, { display, opacity });
+    if (!view.isOn) view.enter.getBoundingClientRect();
   }
 
   #writeHead(node: Node, head: HTMLElement) {
@@ -505,9 +503,7 @@ export class Cards {
     const view = this.#views.get(node);
     if (!view) return;
     if (view.isOn) {
-      view.isOn = false;
-      view.seen = {};
-      view.element.style.display = 'none';
+      view.leave();
       if (this.#drawings.living === node) this.#drawings.stop();
     }
     if (view.isLit) {
@@ -550,7 +546,7 @@ export class Cards {
     const view = this.viewOf(node);
     if (!view.isOn) {
       view.isOn = true;
-      view.element.style.display = '';
+      view.element.classList.remove('away');
     }
     const isRead = nearness > 0;
     if (w > SMALLEST_READ && (!view.isCovered || (isRead && !view.isWritten))) {
@@ -782,6 +778,7 @@ export class Cards {
       if (isLate()) return;
       if (node.goal) this.#writeWords(node);
     }
+    if (this.#drawings.keepOneSmall()) return;
     const { nodes } = this.#tree;
     for (; this.#next < Math.min(nodes.length, MADE_AHEAD); ++this.#next) {
       if (isLate()) return;

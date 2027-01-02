@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type ChildProcess, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { after, describe, test } from 'node:test';
 import { page, TestSite } from './site.ts';
@@ -163,6 +164,27 @@ test('dev shows the site, makes it again on a change, and answers only this mach
   ])
     assert.equal((await get(path)).status, 404, path);
 
+  const out = `${site.folder}/out/public/index.html`;
+  const makeAgain = async () => {
+    const before = statSync(out).mtimeMs;
+    // A file that changes nothing that one sees.
+    site.write({ 'notes.txt': 'To do.' });
+    await until(async () => statSync(out).mtimeMs !== before);
+  };
+  // The page is there a little before its build has ended, and the next build begins after that.
+  await makeAgain();
+  const loads: string[] = [];
+  const reader = request({ host: '127.0.0.1', port: PORT, path: '/gigogne-events' }, response =>
+    response.on('data', async piece => {
+      if (`${piece}`.includes('data: made')) loads.push((await get('/')).body);
+    }),
+  );
+  reader.end();
+  await once(reader, 'response');
+  await makeAgain();
+
   site.write({ 'docs/rotor.md': page('# The rotor\n\nIt stopped.') });
-  await until(async () => (await get('/')).body.includes('It stopped.'));
+  await until(async () => loads.length > 0);
+  assert.match(loads[0]!, /It stopped\./, 'the page was loaded again for nothing');
+  reader.destroy();
 });

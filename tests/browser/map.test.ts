@@ -102,6 +102,11 @@ const SHOT = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
   'base64',
 );
+/** All of it is black: 1280 x 720. */
+const WIDE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAABQAAAALQAQAAAADnBuD7AAAAh0lEQVR42u3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4GsTfAAGc95RKAAAAAElFTkSuQmCC',
+  'base64',
+);
 const pictures = (name: string, length: number) =>
   `# ${name}s\n\n${Array.from({ length }, (_, i) => `## ${name} ${i}\n\n![A rotor](shot.png)`).join('\n\n')}`;
 const ARROW = `export const render = (host, card) => {
@@ -180,9 +185,11 @@ export default defineSite({ title: 'Rotor works', choices: { 'You are': ${JSON.s
     'gigogne.config.ts': WITH_ARROW,
     'arrow.browser.js': ARROW,
     'docs/posters.md': page(pictures('Poster', 3)),
+    'docs/views.md': page('# Views\n\n## View 0\n\n![The works](wide.png)\n\n## View 1\n\nWords.'),
     'docs/stamps.md': page(pictures('Stamp', 9), 'access: public\ndraw: arrow/arrow'),
   });
   writeFileSync(`${pictured.folder}/docs/shot.png`, SHOT);
+  writeFileSync(`${pictured.folder}/docs/wide.png`, WIDE);
   await writeSite(pictured.folder, await build(pictured.folder));
   album = pathToFileURL(`${pictured.folder}/out/public/index.html`).href;
   const filmed = new TestSite({
@@ -347,7 +354,7 @@ describe('a reader', { concurrency: 3 }, () => {
   read(
     'a choice hides what is for others, and is kept',
     async page => {
-      const isThere = () => page.locator('.card:visible .head', { hasText: 'Take it apart' }).count();
+      const isThere = () => page.locator('.card:not(.away) .head', { hasText: 'Take it apart' }).count();
       assert.ok(await isThere());
       await page.getByRole('button', { name: 'Drinker' }).click();
       await calm(page);
@@ -384,7 +391,9 @@ describe('a reader', { concurrency: 3 }, () => {
 
         const menu = page.getByRole('combobox', { name: 'You are' });
         const titles = async () => [
-          ...new Set(await page.locator('.card:visible .head h2', { hasText: 'For the' }).allTextContents()),
+          ...new Set(
+            await page.locator('.card:not(.away) .head h2', { hasText: 'For the' }).allTextContents(),
+          ),
         ];
         assert.equal((await titles()).length, 7, (await titles()).join());
         await menu.selectOption('tester');
@@ -559,7 +568,7 @@ describe('a reader', { concurrency: 3 }, () => {
       location.hash = '#/machine';
       const map = document.getElementById('map')!;
       while (map.dataset.here !== 'machine') await new Promise(requestAnimationFrame);
-      const inside = [...document.querySelectorAll<HTMLElement>('.card')].filter(card => {
+      const inside = [...document.querySelectorAll<HTMLElement>('.card:not(.away)')].filter(card => {
         const { width, left, top } = card.getBoundingClientRect();
         const isSeen = left >= 0 && left < innerWidth && top >= 0 && top < innerHeight;
         return isSeen && width > 90 && width < innerWidth / 2;
@@ -600,7 +609,7 @@ describe('a reader', { concurrency: 3 }, () => {
       const cards = () =>
         page.evaluate(() =>
           [...document.querySelectorAll('.card.top')]
-            .filter(card => getComputedStyle(card).display !== 'none')
+            .filter(card => !card.classList.contains('away'))
             .map(card => ({
               colour: getComputedStyle(card).getPropertyValue('-webkit-tap-highlight-color'),
               x: card.getBoundingClientRect().x,
@@ -823,6 +832,65 @@ describe('a reader', { concurrency: 3 }, () => {
       },
     );
 
+  read('a big picture is a small copy from far, as wide as itself, and itself from near', async page => {
+    await page.goto(`${album}#/views`);
+    const copy = page
+      .locator('.card', { has: page.locator('.cover h2', { hasText: 'View 0' }) })
+      .last()
+      .locator('.far canvas');
+    await copy.waitFor();
+    assert.equal(await copy.getAttribute('aria-label'), 'The works');
+    const [pixels, width, height, room] = await copy.evaluate((canvas: HTMLCanvasElement) => {
+      const { width, height } = canvas.getBoundingClientRect();
+      return [canvas.width, width, height, canvas.parentElement!.getBoundingClientRect().width] as const;
+    });
+    assert.equal(pixels, 640);
+    assert.ok(Math.abs(width / height - 16 / 9) < 0.02, `it is ${width} x ${height}`);
+    assert.ok(width > 0.9 * room, `it takes ${width} of ${room}`);
+    await page.goto(`${album}#/views#view-0`);
+    await calm(page);
+    assert.ok(await page.locator('.near img').isVisible());
+  });
+
+  read('a card that comes back on the screen is not laid out again', async page => {
+    await page.goto(`${heavy}#/turn`);
+    // At rest all the cards are made, a few for each image: until no more of them come.
+    await page.waitForFunction(
+      () => {
+        const made = [...document.querySelectorAll('.cover')].filter(cover => cover.firstChild).length;
+        const before = document.body.dataset.made;
+        document.body.dataset.made = `${made}`;
+        return made > 100 && before === `${made}`;
+      },
+      null,
+      { polling: 600, timeout: 20_000 },
+    );
+    await browser.startTracing(page, {
+      categories: ['disabled-by-default-devtools.timeline.invalidationTracking', 'devtools.timeline'],
+    });
+    await page.evaluate(() => {
+      location.hash = '#/faults';
+    });
+    await calm(page);
+    const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()) as {
+      traceEvents: {
+        name: string;
+        args: { data?: { frame?: string; reason?: string; nodeName?: string } };
+      }[];
+    };
+    // The trace is of the whole browser, and the other tests have their pages in it.
+    const client = await page.context().newCDPSession(page);
+    const { frameTree } = await client.send('Page.getFrameTree');
+    const reasons = traceEvents.filter(
+      ({ name, args }) => name === 'LayoutInvalidationTracking' && args.data?.frame === frameTree.frame.id,
+    );
+    assert.ok(reasons.length, 'the browser says what it lays out');
+    const cards = reasons.filter(
+      ({ args: { data } }) => data?.reason === 'Added to layout' && data.nodeName?.includes("class='card"),
+    );
+    assert.equal(cards.length, 0);
+  });
+
   read(
     'a long text stays on its paper',
     async page => {
@@ -843,7 +911,7 @@ describe('a reader', { concurrency: 3 }, () => {
         .locator('.card.here .head:not(.cover) .lead')
         .evaluate(lead => lead.getBoundingClientRect().right);
       const lefts = await page
-        .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
+        .locator('.card:not(.away):not(.here)', { hasText: 'Recommenced' })
         .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().left));
       assert.ok(lefts.length > 6);
       assert.ok(right <= Math.min(...lefts), `the sentence ends at ${right}`);
@@ -855,7 +923,9 @@ describe('a reader', { concurrency: 3 }, () => {
     'the state of a card is seen from far, and no word of its title is cut',
     async page => {
       const seen = await page
-        .locator('.card:visible:not(.here)', { has: page.locator('.cover h2', { hasText: 'Recommenced' }) })
+        .locator('.card:not(.away):not(.here)', {
+          has: page.locator('.cover h2', { hasText: 'Recommenced' }),
+        })
         .evaluateAll(cards =>
           cards.map(card => {
             const sign = card.querySelector('.from-far')!;
@@ -1002,7 +1072,7 @@ describe('a reader', { concurrency: 3 }, () => {
         Object.assign(window, { over });
         const look = () => {
           for (const card of document.querySelectorAll<HTMLElement>('.card')) {
-            if (card.style.display === 'none') continue;
+            if (card.classList.contains('away')) continue;
             const end = card.getBoundingClientRect().bottom + 1;
             for (const row of card.querySelectorAll('.rows a:not([hidden])'))
               if (row.getBoundingClientRect().bottom > end) over.push(`${row.textContent}`);
@@ -1034,7 +1104,7 @@ describe('a reader', { concurrency: 3 }, () => {
         const here = document.querySelector('.card.here')!.getBoundingClientRect();
         const all = [...document.querySelectorAll<HTMLElement>('.card:not(.here, .root)')];
         const under = all.filter(
-          other => other.style.display !== 'none' && Number(other.style.opacity) > 0.02,
+          other => !other.classList.contains('away') && Number(other.style.opacity) > 0.02,
         );
         return [here.bottom, Math.max(...under.map(other => other.getBoundingClientRect().bottom))];
       });

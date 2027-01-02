@@ -117,9 +117,18 @@ noscript {
   box-shadow:
     0 8px 20px #0000001f,
     0 30px 64px #0000002b;
-  contain: layout style;
+  /* One is laid out without a look at the others. */
+  contain: size layout style;
   cursor: pointer;
   transition: box-shadow 0.2s;
+}
+/*
+ * Nobody sees it, and the browser keeps the place of its words. With `display: none` it would look for it again each
+ * time, and a hundred cards may come at once.
+ */
+.card.away {
+  content-visibility: hidden;
+  pointer-events: none;
 }
 /* On a phone, the card one touched last would stay so. */
 @media (hover: hover) {
@@ -569,7 +578,7 @@ noscript {
   color: inherit;
 }
 /* A picture of the page: whole, in the middle of its place. */
-.picture > div > :is(img, video) {
+.picture > div > :is(img, video, .copied) {
   position: absolute;
   inset: 0;
   max-width: 100%;
@@ -587,7 +596,7 @@ noscript {
 .far {
   pointer-events: none;
 }
-.far canvas {
+.far canvas:not(.copied) {
   width: 100%;
   height: 100%;
 }

@@ -51,7 +51,10 @@ export function serve(folder: string, audience: string, port: number, isOffline:
     response.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }).end(readFileSync(file));
   });
 
+  const page = `${root}/index.html`;
+  const shown = () => (existsSync(page) ? readFileSync(page, 'utf8') : '');
   const make = () => {
+    const before = shown();
     // In a program of its own: the settings and the extensions are then read again too.
     const args = [process.argv[1]!, 'build', '--site', folder, '--live', ...(isOffline ? ['--offline'] : [])];
     const child = spawn(process.execPath, [...process.execArgv, ...args], { stdio: 'inherit' });
@@ -59,7 +62,8 @@ export function serve(folder: string, audience: string, port: number, isOffline:
       isMaking = false;
       const isKnown = existsSync(root) || !existsSync(`${folder}/${OUT}`);
       if (!isKnown) console.error(`this site has no audience "${audience}": look in ${OUT}/`);
-      for (const reader of readers) reader.write('data: made\n\n');
+      // Many files change nothing that one sees: who reads stays where they are. Each picture has its name in the page.
+      if (shown() !== before) for (const reader of readers) reader.write('data: made\n\n');
       if (isAsked) ask();
     });
   };
