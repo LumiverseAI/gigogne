@@ -278,7 +278,7 @@ class App {
     }
     const isArranging = this.#unroll(seconds) || this.#settling > 0;
     const isMoving = isArranging || this.#camera.isMoving;
-    this.#cards.paint(this.#here, seconds, isMoving, isArranging);
+    this.#cards.paint(this.#here, now, seconds, isMoving, isArranging);
     this.#wakeDrawing();
     this.#paintBar();
     if (!isMoving && !this.#hands.isBusy) this.#cards.makeAhead(this.#here);

@@ -14,14 +14,17 @@ export interface Region {
   height: number;
 }
 
-interface Flight {
-  start: number;
-  duration: number;
-  length: number;
-  /** Where one is at this point of the way: the point looked at, and the width seen. */
-  at(way: number): [x: number, y: number, width: number];
-  end: { x: number; y: number; scale: number };
-  regionWidth: number;
+/** The point of the world in the middle of the map, and how big the world is drawn. */
+interface Place {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/** A flight, for who wants to know where it will be. Times are those of the images. */
+export interface Path {
+  readonly end: number;
+  at(time: number): Place;
 }
 
 interface Wheel {
@@ -51,7 +54,7 @@ export class Camera {
   readonly #regionNow: () => Region;
   /** The reader asked their computer for less movement. */
   readonly #isStill: boolean;
-  #flight: Flight | null = null;
+  #flight: Path | null = null;
   /** The wheel turns by jumps: the eye follows, and the point under the mouse stays under it. */
   #wheel: Wheel | null = null;
   /** The card that the reader reads. When it is longer than the map, it is a page to turn. */
@@ -74,6 +77,18 @@ export class Camera {
   }
   get isMoving(): boolean {
     return !!this.#flight || !!this.#wheel || !!this.#turn;
+  }
+
+  /**
+   * The flight of which every view to come is known. None while the map has another size than when it left: each image
+   * then finds its own.
+   */
+  get path(): Path | null {
+    const goal = this.#regionNow();
+    const isSettled = (['x', 'y', 'width', 'height'] as const).every(
+      side => Math.abs(goal[side] - this.region[side]) < 0.5,
+    );
+    return isSettled ? this.#flight : null;
   }
 
   stop() {
@@ -210,7 +225,8 @@ export class Camera {
     const start = { x: this.x, y: this.y };
 
     let length: number;
-    let at: Flight['at'];
+    /** Where one is at this point of the way: the point looked at, and the width seen. */
+    let at: (way: number) => [x: number, y: number, width: number];
     if (distance < fromWidth * 1e-6) {
       const rise = Math.log(toWidth / fromWidth) / RISE;
       length = Math.abs(rise);
@@ -234,8 +250,17 @@ export class Camera {
     }
     if (this.#isStill || !(length > 1e-4)) Object.assign(this, end);
     else {
+      const leaves = performance.now();
       const duration = clamp(480, length * 640, 1900);
-      this.#flight = { start: performance.now(), duration, length, at, end, regionWidth: region.width };
+      this.#flight = {
+        end: leaves + duration,
+        at: time => {
+          const share = clamp(0, (time - leaves) / duration, 1);
+          if (share === 1) return end;
+          const [x, y, width] = at(spring(share) * length);
+          return { x, y, scale: region.width / width };
+        },
+      };
     }
   }
 
@@ -301,15 +326,9 @@ export class Camera {
     }
   }
 
-  #fly({ start, duration, length, at, end, regionWidth }: Flight, now: number) {
-    const time = clamp(0, (now - start) / duration, 1);
-    if (time === 1) {
-      Object.assign(this, end);
-      this.#flight = null;
-      return;
-    }
-    const [x, y, width] = at(spring(time) * length);
-    Object.assign(this, { x, y, scale: regionWidth / width });
+  #fly(flight: Path, now: number) {
+    Object.assign(this, flight.at(now));
+    if (now >= flight.end) this.#flight = null;
   }
 
   #follow(wheel: Wheel, seconds: number) {

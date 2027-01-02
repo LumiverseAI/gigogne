@@ -1,7 +1,7 @@
 // The cards on the screen: each has its elements, its words when it comes near, and one place for each image.
 
 import { escapeHtml } from '../escape.ts';
-import { type Camera, READ } from './camera.ts';
+import { type Camera, type Path, READ } from './camera.ts';
 import { byId } from './dom.ts';
 import type { Drawings } from './drawings.ts';
 import type { Layout } from './layout.ts';
@@ -37,13 +37,16 @@ const APPEAR = 0.18;
 const REACH = 60;
 /** How strongly it comes towards it: by 8 pixels at most. */
 const PULL = 20;
-/**
- * While the map moves, its picture is drawn again when it is so many times too small, and its letters are soft, or too
- * big, and it no longer fills the screen.
- */
-const STRETCH = { in: 2, out: 1.5 };
-/** Or when one went this far to a side, as a share of the screen. What is as far out of the screen is drawn too. */
+/** While the map moves, its picture is drawn again when it is so many times too small, and its letters are soft. */
+const STRETCH = 2;
+/** Or when it no longer fills the screen. It goes this far out of it on each side, as a share of the screen. */
 const MARGIN = 0.3;
+/** To draw it again takes so many milliseconds: a flight asks for it as long before. */
+const AHEAD = 120;
+/** One who flies away is given at once the picture of a later moment, as long as it is not stretched more than this. */
+const STRETCH_AHEAD = 1.5;
+/** Between two places on the way of a flight, in milliseconds: the browser goes straight from one to the next. */
+const WAY_STEP = 8;
 /** After so many seconds without a movement, the map is at rest: its picture is drawn for the place where it is. */
 const REST = 0.08;
 /** And after so many, there is time for the cards that nobody has seen yet. */
@@ -98,6 +101,8 @@ export class Cards {
   #drawn: Drawn = { x: 0, y: 0, scale: 0, middle: [0, 0] };
   /** How much bigger the cards are seen than they are drawn. */
   #stretch = 1;
+  /** The flight along which the browser moves the picture by itself. */
+  #flight: { path: Path; motion: Animation } | null = null;
   /** For how many seconds the map has been where it is, and the mouse too. */
   readonly #rest = { view: '', map: 0, mouse: 0 };
   /** What the cards are drawn for: when none of it changes, they stay as they are. */
@@ -401,10 +406,11 @@ export class Cards {
    * stay as they were drawn a moment ago, and the graphics card moves and stretches them all at once.
    * `isArranging`: they also go to other places on the map.
    */
-  paint(here: Node, seconds: number, isMoving: boolean, isArranging: boolean) {
+  paint(here: Node, now: number, seconds: number, isMoving: boolean, isArranging: boolean) {
     this.#seconds += seconds;
-    const isDue = this.#isDue(seconds) || isArranging;
-    this.#moveSheet(isDue);
+    const isDue = this.#isDue(now, seconds) || isArranging;
+    if (isDue) this.#drawn = this.#aim(now);
+    this.#moveSheet(isDue, now);
     if (!isDue) {
       this.isWriting = true;
       return;
@@ -437,29 +443,54 @@ export class Cards {
   }
 
   /** Whether the picture of the cards is no longer good enough for this view, or there is time to draw it again. */
-  #isDue(seconds: number): boolean {
-    const { x, y, scale } = this.#view;
+  #isDue(now: number, seconds: number): boolean {
+    const view = this.#view;
     const rest = this.#rest;
-    const now = JSON.stringify(this.#view);
-    rest.map = now === rest.view ? rest.map + seconds : 0;
-    rest.view = now;
-    const drawn = this.#drawn;
-    const stretch = scale / drawn.scale;
-    const isFar =
-      Math.abs(x - drawn.x) * scale > MARGIN * innerWidth ||
-      Math.abs(y - drawn.y) * scale > MARGIN * innerHeight;
-    return this.#isStill || isFar || stretch > STRETCH.in || stretch < 1 / STRETCH.out || rest.map > REST;
+    const sign = JSON.stringify(view);
+    rest.map = sign === rest.view ? rest.map + seconds : 0;
+    rest.view = sign;
+    const next = { ...view, ...this.#camera.path?.at(now + AHEAD) };
+    return this.#isStill || rest.map > REST || !isShownBy(this.#drawn, next, STRETCH);
   }
 
-  /** Puts what is drawn where it is now seen. */
-  #moveSheet(isDrawn: boolean) {
+  /** The view to draw the cards for: this one or, when one flies away from them, the last that shows this one too. */
+  #aim(now: number): Drawn {
     const view = this.#view;
-    if (isDrawn) this.#drawn = view;
-    const drawn = this.#drawn;
-    this.#stretch = view.scale / drawn.scale;
-    const left = view.middle[0] + (drawn.x - view.x) * view.scale - drawn.middle[0] * this.#stretch;
-    const top = view.middle[1] + (drawn.y - view.y) * view.scale - drawn.middle[1] * this.#stretch;
-    const transform = `translate(${left}px,${top}px) scale(${this.#stretch})`;
+    const { path } = this.#camera;
+    let aim = view;
+    for (let time = now + WAY_STEP; path && time < path.end; time += WAY_STEP) {
+      const next = { ...view, ...path.at(time) };
+      if (next.scale >= aim.scale || !isShownBy(next, view, STRETCH_AHEAD)) break;
+      aim = next;
+    }
+    return aim;
+  }
+
+  /**
+   * Puts what is drawn where it is now seen. The way of a flight is known: the browser moves the picture along it by
+   * itself, and goes on while the cards are drawn again.
+   */
+  #moveSheet(isDrawn: boolean, now: number) {
+    const view = this.#view;
+    const { path } = this.#camera;
+    this.#stretch = view.scale / this.#drawn.scale;
+    if (this.#flight && (isDrawn || this.#flight.path !== path)) {
+      this.#flight.motion.cancel();
+      this.#flight = null;
+    }
+    if (path && !this.#flight) {
+      const lasts = path.end - now;
+      const count = Math.ceil(lasts / WAY_STEP);
+      const way = Array.from({ length: count + 1 }, (_, i) => {
+        const next = { ...view, ...path.at(now + (lasts * i) / count) };
+        return { transform: transformOf(this.#drawn, next) };
+      });
+      const motion = this.#sheet.animate(way, { duration: lasts, fill: 'forwards' });
+      motion.startTime = now;
+      this.#flight = { path, motion };
+    }
+    if (this.#flight) return;
+    const transform = transformOf(this.#drawn, view);
     if (this.#sheet.style.transform !== transform) this.#sheet.style.transform = transform;
   }
 
@@ -513,7 +544,7 @@ export class Cards {
   }
 
   #paint(node: Node, around: Around, here: Node) {
-    const { scale, region } = this.#camera;
+    const { x: toX, y: toY, scale, middle } = this.#drawn;
     const [left, top, width] = node.place!;
     const w = width * scale;
     const unit = w / this.#layout.width;
@@ -524,10 +555,9 @@ export class Cards {
     const isRoot = node === this.#tree.root;
     const nearness = isRoot ? 1 : smooth(0.42, 0.8, size);
     // Seen in a card that is itself far, it is a part of a picture, and moves with it.
-    const atX = (left - this.#camera.x) * scale + region.x + region.width / 2;
-    const atY = (top - this.#camera.y) * scale + region.y + region.height / 2;
+    const atX = (left - toX) * scale + middle[0];
+    const atY = (top - toY) * scale + middle[1];
     const own = this.#pulled(atX, atY, w, h, nearness);
-    const drawn = this.#drawn;
     // By whole pixels: its letters would else tremble. Not with a layer for each card, as `will-change` gives:
     // the browser keeps it as big as the card is on its own, and a phone has no memory for a map of them.
     const [dx, dy] = ([0, 1] as const).map(
@@ -554,15 +584,9 @@ export class Cards {
       this.isWriting = true;
     }
     view.isLit = true;
-    const drawnUnit = (width * drawn.scale) / this.#layout.width;
-    view.place = [
-      (left - drawn.x) * drawn.scale + drawn.middle[0] + dx,
-      (top - drawn.y) * drawn.scale + drawn.middle[1] + dy,
-      width * drawn.scale,
-      paper * drawnUnit,
-    ];
+    view.place = [x, y, w, h];
     const zIndex = node.depth * 4 + (node.unrolled || node.reach ? 2 : 0);
-    view.put(this.#layout.width, paper, drawnUnit, zIndex, opacity);
+    view.put(this.#layout.width, paper, unit, zIndex, opacity);
     view.element.classList.toggle('here', node === here);
     view.element.classList.toggle('wide', w > WIDE * innerWidth);
     // One enters a card before one enters what is in it.
@@ -756,7 +780,7 @@ export class Cards {
   }
 
   #lineOpacity(node: Node, view: View): number {
-    const size = this.#camera.scale / this.#camera.scaleOf(node);
+    const size = this.#drawn.scale / this.#camera.scaleOf(node);
     return smooth(0.75, 1, view.nearness) * (1 - smooth(1.3, 1.8, size));
   }
 
@@ -836,4 +860,27 @@ function stackRows(table: HTMLTableElement) {
   table.classList.add('stacked');
   for (const row of rows)
     for (const [i, cell] of [...row.cells].entries()) cell.dataset.name = head!.cells[i]?.textContent ?? '';
+}
+
+/** Where a picture drawn for one view is in another: its corner, and how much bigger it is. */
+function placeIn(drawn: Drawn, { x, y, scale, middle }: Drawn): [left: number, top: number, stretch: number] {
+  const stretch = scale / drawn.scale;
+  return [
+    middle[0] + (drawn.x - x) * scale - drawn.middle[0] * stretch,
+    middle[1] + (drawn.y - y) * scale - drawn.middle[1] * stretch,
+    stretch,
+  ];
+}
+
+function transformOf(drawn: Drawn, view: Drawn): string {
+  const [left, top, stretch] = placeIn(drawn, view);
+  return `translate(${left}px,${top}px) scale(${stretch})`;
+}
+
+/** Whether a picture drawn for one view fills the screen in another, without being stretched too much. */
+function isShownBy(drawn: Drawn, view: Drawn, most: number): boolean {
+  const [left, top, stretch] = placeIn(drawn, view);
+  const isFull = (start: number, size: number) =>
+    start <= MARGIN * size * stretch && start + (1 + MARGIN) * size * stretch >= size;
+  return stretch <= most && isFull(left, innerWidth) && isFull(top, innerHeight);
 }
