@@ -1279,6 +1279,21 @@ read('a film plays where the reader is, and a click stops it', async page => {
   assert.equal(await playing(page), 0);
 });
 
+read('a film is there again when one comes back to it', async page => {
+  await page.goto(`${cinema}#/#turn`);
+  await calm(page);
+  const seen = () => page.locator('.card.here .near').evaluate(near => getComputedStyle(near).opacity);
+  assert.equal(await seen(), '1');
+  await page.mouse.move(DESKTOP.width / 2, DESKTOP.height / 2);
+  await page.mouse.wheel(0, 300);
+  await calm(page);
+  assert.equal(await here(page), '');
+  await page.mouse.wheel(0, -300);
+  await calm(page);
+  assert.equal(await here(page), '#turn');
+  assert.equal(await seen(), '1');
+});
+
 read('a film has the whole card, under its title', async page => {
   await page.goto(`${cinema}#/#turn`);
   await calm(page);
