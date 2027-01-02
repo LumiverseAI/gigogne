@@ -61,7 +61,7 @@ export class View {
     this.more.type = 'button';
     this.enter.type = 'button';
     this.cover.ariaHidden = 'true';
-    this.element.style.display = 'none';
+    this.leave();
     // Each card says its title itself.
     this.rows.ariaHidden = 'true';
   }
@@ -91,6 +91,15 @@ export class View {
       this.#parts.set(key, found);
     }
     return found;
+  }
+
+  /** It is no longer on the screen. */
+  leave() {
+    this.isOn = false;
+    this.seen = {};
+    this.written = '';
+    this.element.style.opacity = '0';
+    this.element.classList.add('away');
   }
 
   /** The browser works for each style that one writes, even for the same: most cards stay where they are. */

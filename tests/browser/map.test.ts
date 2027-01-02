@@ -347,7 +347,7 @@ describe('a reader', { concurrency: 3 }, () => {
   read(
     'a choice hides what is for others, and is kept',
     async page => {
-      const isThere = () => page.locator('.card:visible .head', { hasText: 'Take it apart' }).count();
+      const isThere = () => page.locator('.card:not(.away) .head', { hasText: 'Take it apart' }).count();
       assert.ok(await isThere());
       await page.getByRole('button', { name: 'Drinker' }).click();
       await calm(page);
@@ -384,7 +384,9 @@ describe('a reader', { concurrency: 3 }, () => {
 
         const menu = page.getByRole('combobox', { name: 'You are' });
         const titles = async () => [
-          ...new Set(await page.locator('.card:visible .head h2', { hasText: 'For the' }).allTextContents()),
+          ...new Set(
+            await page.locator('.card:not(.away) .head h2', { hasText: 'For the' }).allTextContents(),
+          ),
         ];
         assert.equal((await titles()).length, 7, (await titles()).join());
         await menu.selectOption('tester');
@@ -559,7 +561,7 @@ describe('a reader', { concurrency: 3 }, () => {
       location.hash = '#/machine';
       const map = document.getElementById('map')!;
       while (map.dataset.here !== 'machine') await new Promise(requestAnimationFrame);
-      const inside = [...document.querySelectorAll<HTMLElement>('.card')].filter(card => {
+      const inside = [...document.querySelectorAll<HTMLElement>('.card:not(.away)')].filter(card => {
         const { width, left, top } = card.getBoundingClientRect();
         const isSeen = left >= 0 && left < innerWidth && top >= 0 && top < innerHeight;
         return isSeen && width > 90 && width < innerWidth / 2;
@@ -600,7 +602,7 @@ describe('a reader', { concurrency: 3 }, () => {
       const cards = () =>
         page.evaluate(() =>
           [...document.querySelectorAll('.card.top')]
-            .filter(card => getComputedStyle(card).display !== 'none')
+            .filter(card => !card.classList.contains('away'))
             .map(card => ({
               colour: getComputedStyle(card).getPropertyValue('-webkit-tap-highlight-color'),
               x: card.getBoundingClientRect().x,
@@ -823,6 +825,45 @@ describe('a reader', { concurrency: 3 }, () => {
       },
     );
 
+  read('a card that comes back on the screen is not laid out again', async page => {
+    await page.goto(`${heavy}#/turn`);
+    // At rest all the cards are made, a few for each image: until no more of them come.
+    await page.waitForFunction(
+      () => {
+        const made = [...document.querySelectorAll('.cover')].filter(cover => cover.firstChild).length;
+        const before = document.body.dataset.made;
+        document.body.dataset.made = `${made}`;
+        return made > 100 && before === `${made}`;
+      },
+      null,
+      { polling: 600, timeout: 20_000 },
+    );
+    await browser.startTracing(page, {
+      categories: ['disabled-by-default-devtools.timeline.invalidationTracking', 'devtools.timeline'],
+    });
+    await page.evaluate(() => {
+      location.hash = '#/faults';
+    });
+    await calm(page);
+    const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()) as {
+      traceEvents: {
+        name: string;
+        args: { data?: { frame?: string; reason?: string; nodeName?: string } };
+      }[];
+    };
+    // The trace is of the whole browser, and the other tests have their pages in it.
+    const client = await page.context().newCDPSession(page);
+    const { frameTree } = await client.send('Page.getFrameTree');
+    const reasons = traceEvents.filter(
+      ({ name, args }) => name === 'LayoutInvalidationTracking' && args.data?.frame === frameTree.frame.id,
+    );
+    assert.ok(reasons.length, 'the browser says what it lays out');
+    const cards = reasons.filter(
+      ({ args: { data } }) => data?.reason === 'Added to layout' && data.nodeName?.includes("class='card"),
+    );
+    assert.equal(cards.length, 0);
+  });
+
   read(
     'a long text stays on its paper',
     async page => {
@@ -843,7 +884,7 @@ describe('a reader', { concurrency: 3 }, () => {
         .locator('.card.here .head:not(.cover) .lead')
         .evaluate(lead => lead.getBoundingClientRect().right);
       const lefts = await page
-        .locator('.card:visible:not(.here)', { hasText: 'Recommenced' })
+        .locator('.card:not(.away):not(.here)', { hasText: 'Recommenced' })
         .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().left));
       assert.ok(lefts.length > 6);
       assert.ok(right <= Math.min(...lefts), `the sentence ends at ${right}`);
@@ -855,7 +896,9 @@ describe('a reader', { concurrency: 3 }, () => {
     'the state of a card is seen from far, and no word of its title is cut',
     async page => {
       const seen = await page
-        .locator('.card:visible:not(.here)', { has: page.locator('.cover h2', { hasText: 'Recommenced' }) })
+        .locator('.card:not(.away):not(.here)', {
+          has: page.locator('.cover h2', { hasText: 'Recommenced' }),
+        })
         .evaluateAll(cards =>
           cards.map(card => {
             const sign = card.querySelector('.from-far')!;
@@ -1002,7 +1045,7 @@ describe('a reader', { concurrency: 3 }, () => {
         Object.assign(window, { over });
         const look = () => {
           for (const card of document.querySelectorAll<HTMLElement>('.card')) {
-            if (card.style.display === 'none') continue;
+            if (card.classList.contains('away')) continue;
             const end = card.getBoundingClientRect().bottom + 1;
             for (const row of card.querySelectorAll('.rows a:not([hidden])'))
               if (row.getBoundingClientRect().bottom > end) over.push(`${row.textContent}`);
@@ -1034,7 +1077,7 @@ describe('a reader', { concurrency: 3 }, () => {
         const here = document.querySelector('.card.here')!.getBoundingClientRect();
         const all = [...document.querySelectorAll<HTMLElement>('.card:not(.here, .root)')];
         const under = all.filter(
-          other => other.style.display !== 'none' && Number(other.style.opacity) > 0.02,
+          other => !other.classList.contains('away') && Number(other.style.opacity) > 0.02,
         );
         return [here.bottom, Math.max(...under.map(other => other.getBoundingClientRect().bottom))];
       });
